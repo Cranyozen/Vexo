@@ -10,6 +10,7 @@
 #include "../base/occ_handle.h"
 #include <Poly_Triangulation.hxx>
 #include <TopoDS_Shape.hxx>
+#include <functional>
 
 namespace Vexo::IO {
 
@@ -32,6 +33,8 @@ public:
     bool writeFile(const FilePath& filepath, TaskProgress* progress) override;
 
     static std::unique_ptr<PropertyGroup> createProperties(PropertyGroup* parentGroup);
+    using Mesher = std::function<void(const TopoDS_Shape&, TaskProgress*)>;
+    static void setMesher(PropertyGroup* properties, Mesher mesher);
     void applyProperties(const PropertyGroup* params) override;
 
     // Parameters
@@ -46,6 +49,7 @@ public:
 private:
     class Properties;
     Parameters m_params;
+    Mesher m_mesher;
     TopoDS_Shape m_shape;
 };
 

@@ -5,6 +5,7 @@
 
 #include "io_occ_iges.h"
 #include "io_occ_caf.h"
+#include "../base/messenger.h"
 #include "../base/occ_static_variables_rollback.h"
 #include "../base/property_builtins.h"
 #include "../base/property_enumeration.h"
@@ -195,6 +196,10 @@ OccIgesWriter::~OccIgesWriter()
 
 bool OccIgesWriter::transfer(gsl::span<const ApplicationItem> appItems, TaskProgress* progress)
 {
+    if (Private::hasMeshOnlyFaces(appItems)) {
+        this->messenger()->emitError("IGES requires geometric surfaces. The selection contains mesh-only faces.");
+        return false;
+    }
     VexoIO_CafGlobalScopedLock(cafLock);
     OccStaticVariablesRollback rollback;
     this->changeStaticVariables(&rollback);

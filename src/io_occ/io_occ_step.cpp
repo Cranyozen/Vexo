@@ -318,6 +318,10 @@ OccStepWriter::~OccStepWriter()
 
 bool OccStepWriter::transfer(gsl::span<const ApplicationItem> appItems, TaskProgress* progress)
 {
+    if (m_params.schema != Schema::AP242_DIS && Private::hasMeshOnlyFaces(appItems)) {
+        this->messenger()->emitError("STEP AP203/AP214 requires geometric surfaces. The selection contains mesh-only faces.");
+        return false;
+    }
     VexoIO_CafGlobalScopedLock(cafLock);
     OccStaticVariablesRollback rollback;
     this->changeStaticVariables(&rollback);

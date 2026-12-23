@@ -12,6 +12,7 @@
 #include "../base/settings.h"
 #include "../base/unit_system.h"
 #include "../graphics/graphics_mesh_object_driver.h"
+#include "../io_occ/io_occ_stl.h"
 
 #include <fmt/format.h>
 
@@ -167,6 +168,11 @@ void AppModuleProperties::IO_bindParameters(const IO::System* ioSystem)
         auto sectionId_format = m_settings->addSection(groupId_export, IO::formatIdentifier(format));
         const IO::FactoryWriter* factory = ioSystem->findFactoryWriter(format);
         std::unique_ptr<PropertyGroup> ptrGroup = factory->createProperties(format, m_settings);
+        if (format == IO::Format_STL) {
+            IO::OccStlWriter::setMesher(ptrGroup.get(), [](const TopoDS_Shape& shape, TaskProgress* progress) {
+                AppModule::get()->computeBRepMesh(shape, progress);
+            });
+        }
         if (ptrGroup) {
             for (Property* property : ptrGroup->properties())
                 m_settings->addSetting(property, sectionId_format);

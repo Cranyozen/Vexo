@@ -15,6 +15,10 @@ namespace IO { class System; }
 class TestIO : public QObject {
     Q_OBJECT
 private slots:
+    void IO_stepDensity_test();
+    void IO_meshOnlyCadExport_test();
+    void IO_stlRemesh_test();
+    void IO_gltfTransform_test();
     void IO_Reload_bugGitHub332_test();
 
     void IO_probeFormat_test();
