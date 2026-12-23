@@ -10,6 +10,7 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepTools.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Select3D_SensitivePoint.hxx>
 #include <Select3D_SensitiveSegment.hxx>
@@ -31,10 +32,37 @@ class PickableShape : public XCAFPrs_AISObject {
 public:
     using XCAFPrs_AISObject::XCAFPrs_AISObject;
 
+    // Adapted from fougue/mayo#431. Style dispatch rebuilds the face drawers.
+    void DispatchStyles(Standard_Boolean sync = Standard_False) override
+    {
+        XCAFPrs_AISObject::DispatchStyles(sync);
+        m_hasUnboundedFaces = false;
+        BRepUtils::forEachSubFace(Shape(), [this](const TopoDS_Face& face) {
+            if (TopExp_Explorer(face, TopAbs_WIRE).More() || BRep_Tool::Surface(face).IsNull())
+                return;
+
+            TopLoc_Location loc;
+            const auto mesh = BRep_Tool::Triangulation(face, loc);
+            if (mesh && mesh->NbTriangles() > 0)
+                return;
+
+            double u0, u1, v0, v1;
+            BRepTools::UVBounds(face, u0, u1, v0, v1);
+            if (Precision::IsInfinite(u0) || Precision::IsInfinite(u1)
+                    || Precision::IsInfinite(v0) || Precision::IsInfinite(v1)) {
+                CustomAspects(face)->SetHidden(true);
+                m_hasUnboundedFaces = true;
+            }
+        });
+    }
+
 protected:
     void ComputeSelection(const Handle(SelectMgr_Selection)& out, int mode) override
     {
         const auto type = AIS_Shape::SelectionType(mode);
+        // Compound selection bypasses hidden child drawers in OCCT.
+        if (m_hasUnboundedFaces && type == TopAbs_COMPOUND)
+            return AIS_ColoredShape::ComputeSelection(out, 0);
         if ((type != TopAbs_VERTEX && type != TopAbs_EDGE && type != TopAbs_FACE)
                 || Shape().IsNull() || Shape().ShapeType() != TopAbs_FACE
                 || BRepUtils::isGeometric(TopoDS::Face(Shape())))
@@ -79,6 +107,7 @@ protected:
     }
 
 private:
+    bool m_hasUnboundedFaces = false;
     Handle(Poly_Triangulation) source;
     TopLoc_Location location;
     std::vector<gp_Pnt> corners;
