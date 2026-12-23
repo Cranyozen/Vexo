@@ -4,6 +4,7 @@
 ****************************************************************************/
 
 #include "dialog_options.h"
+#include "file_associations.h"
 
 #include "../base/cpp_utils.h"
 #include "../base/settings.h"
@@ -65,7 +66,7 @@ Settings::SectionIndex toSectionIndex(SettingNodeId nodeId)
 constexpr int ItemSettingNodeId_Role = Qt::UserRole + 1;
 
 // Create the tree model corresponding to the Settings tree(groups and sections)
-QAbstractItemModel* createGroupSectionModel(const Settings* settings, QObject* parent = nullptr)
+QStandardItemModel* createGroupSectionModel(const Settings* settings, QObject* parent = nullptr)
 {
     auto model = new QStandardItemModel(parent);
     QStandardItem* itemRoot = model->invisibleRootItem();
@@ -135,6 +136,8 @@ DialogOptions::DialogOptions(Settings* settings, QWidget* parent)
     m_ui->listWidget_Settings->setStyle(CustomStyle::instance());
 
     auto treeModel = createGroupSectionModel(settings, this);
+    auto fileItem = new QStandardItem(fileAssociationTitle());
+    treeModel->appendRow(fileItem);
     m_ui->treeView_GroupSections->setModel(treeModel);
     m_ui->treeView_GroupSections->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_ui->treeView_GroupSections->expandAll();
@@ -157,7 +160,9 @@ DialogOptions::DialogOptions(Settings* settings, QWidget* parent)
         QObject::connect(
                     treeViewBtns, &ItemViewButtons::buttonClicked,
                     this, [=](int btnId, const QModelIndex& index) {
-            if (btnId == idBtnRestore && index.isValid())
+            if (index == fileItem->index() && m_associations)
+                m_associations->reset();
+            else if (btnId == idBtnRestore && index.data(ItemSettingNodeId_Role).isValid())
                 this->handleTreeViewButtonClick_restoreDefaults(index);
         });
     }
@@ -246,6 +251,17 @@ DialogOptions::DialogOptions(Settings* settings, QWidget* parent)
     QObject::connect(
                 m_ui->treeView_GroupSections->selectionModel(), &QItemSelectionModel::currentChanged,
                 this, [=](const QModelIndex& current) {
+        const bool files = current == fileItem->index();
+        if (files && !m_associations) {
+            m_associations = new FileAssociations(this);
+            m_associations->setSizePolicy(m_ui->listWidget_Settings->sizePolicy());
+            m_ui->gridLayout->addWidget(m_associations, 0, 1, 1, 3);
+        }
+        m_ui->listWidget_Settings->setVisible(!files);
+        if (m_associations)
+            m_associations->setVisible(files);
+        if (files)
+            return;
         const QAbstractItemModel* settingsModel = m_ui->listWidget_Settings->model();
         const QVariant variantNodeId = current.data(ItemSettingNodeId_Role);
         const QModelIndex indexFirst = settingsModel->index(0, 0);

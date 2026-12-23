@@ -31,7 +31,8 @@
 #include <QtWidgets/QBoxLayout>
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QDialog>
-#include <QtWidgets/QPlainTextEdit>
+#include <QtGui/QFontDatabase>
+#include <QtWidgets/QTextEdit>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QStyleFactory>
 
@@ -59,7 +60,7 @@ void CommandSystemInformation::execute()
     dlg->setWindowTitle(this->action()->text());
     dlg->resize(800, 600);
 
-    auto textEdit = new QPlainTextEdit(dlg);
+    auto textEdit = new QTextEdit(dlg);
     textEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     textEdit->setReadOnly(true);
     textEdit->setPlainText(text);

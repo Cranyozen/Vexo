@@ -631,6 +631,34 @@ if(Vexo_BuildApp)
     target_compile_definitions(vexo PRIVATE ${Vexo_CompileDefinitions})
     target_compile_options(vexo PRIVATE ${Vexo_CompileOptions})
     target_link_libraries(vexo PRIVATE ${VexoApp_LinkLibraries})
+    if(APPLE)
+        target_link_libraries(vexo PRIVATE "-framework CoreServices")
+        set(model_extensions step stp iges igs brep rle occ stl dxf off ply)
+        if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.4)
+            list(APPEND model_extensions gltf glb obj)
+        endif()
+        if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.7)
+            list(APPEND model_extensions wrl wrz vrml)
+        endif()
+        if(VEXO_HAVE_ASSIMP)
+            list(APPEND model_extensions amf 3ds 3mf dae zae fbx x3d x3dv x3db x3dz x3dbz x3dvz
+                 blend blender blend1 blend2 x)
+        endif()
+        # Preserve CMake's bundle metadata and advertise Vexo as an alternate viewer.
+        list(JOIN model_extensions "</string><string>" model_extensions_xml)
+        file(READ "${CMAKE_ROOT}/Modules/MacOSXBundleInfo.plist.in" bundle_template)
+        string(REPLACE "<dict>" "<dict>
+    <key>CFBundleDocumentTypes</key>
+    <array><dict>
+        <key>CFBundleTypeName</key><string>3D Model</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>LSHandlerRank</key><string>Alternate</string>
+        <key>CFBundleTypeExtensions</key><array><string>${model_extensions_xml}</string></array>
+    </dict></array>" bundle_template "${bundle_template}")
+        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/VexoInfo.plist.in" "${bundle_template}")
+        set_property(TARGET vexo PROPERTY MACOSX_BUNDLE_INFO_PLIST
+                     "${CMAKE_CURRENT_BINARY_DIR}/VexoInfo.plist.in")
+    endif()
     # Required by generated Qt UI files
     target_include_directories(vexo PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 
