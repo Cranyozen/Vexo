@@ -30,6 +30,7 @@
 #include "widget_occ_view.h"
 #include "widget_properties_editor.h"
 
+#include <V3d_View.hxx>
 #include <QtDebug>
 #include <QtCore/QDir>
 #include <QtCore/QTimer>
@@ -553,6 +554,9 @@ void WidgetMainControl::onGuiDocumentAdded(GuiDocument* guiDoc)
     // Configure 3D view behavior with respect to application settings
     auto appModule = AppModule::get();
     auto appProps = appModule->properties();
+    if (appProps->defaultPerspective)
+        guiDoc->v3dView()->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Perspective);
+
     auto widget = new WidgetGuiDocument(guiDoc);
     guiDoc->setDevicePixelRatio(widget->devicePixelRatioF());
     guiDoc->setViewTrihedronCorner(appProps->graphicsViewCubeCornerValue());
@@ -666,7 +670,7 @@ void WidgetMainControl::onCurrentDocumentIndexChanged(int idx)
 
     const DocumentPtr docPtr = m_guiApp->application()->findDocumentByIndex(idx);
     const FilePath docFilePath = docPtr ? docPtr->filePath() : FilePath();
-    m_ui->widget_FileSystem->setLocation(filepathTo<QFileInfo>(docFilePath));
+    m_ui->widget_FileSystem->setDocumentFile(filepathTo<QFileInfo>(docFilePath));
 
     if (m_docFilesWatcher->isEnabled()) {
         auto itDoc = m_pendingDocsToReload.find(docPtr);
@@ -705,7 +709,7 @@ void WidgetMainControl::onDocumentFilePathChanged(const DocumentPtr& doc, const 
         if (widgetGuiDocument(i)->documentIdentifier()==doc->identifier())
             m_tabs->setTabToolTip(i,QDir::toNativeSeparators(filepathTo<QString>(fp)));
     if (currentWidgetGuiDocument() && currentWidgetGuiDocument()->documentIdentifier() == doc->identifier())
-        m_ui->widget_FileSystem->setLocation(filepathTo<QFileInfo>(fp));
+        m_ui->widget_FileSystem->setDocumentFile(filepathTo<QFileInfo>(fp));
 }
 
 void WidgetMainControl::onSplitterMainMoved(int pos, int /*index*/)

@@ -10,6 +10,7 @@
 
 #include <QtCore/QElapsedTimer>
 #include <QtGui/QCursor>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtGui/QMouseEvent>
@@ -111,11 +112,15 @@ bool WidgetOccViewController::eventFilter(QObject* watched, QEvent* event)
 
     if (event->type() == QEvent::Enter) {
         m_inputSequence.clear();
-        m_occView->widget()->grabKeyboard();
+        if (QGuiApplication::platformName() == QLatin1String("xcb"))
+            m_occView->widget()->setFocus(Qt::MouseFocusReason);
+        else
+            m_occView->widget()->grabKeyboard();
         return false;
     }
     else if (event->type() == QEvent::Leave) {
-        m_occView->widget()->releaseKeyboard();
+        if (QWidget::keyboardGrabber() == m_occView->widget())
+            m_occView->widget()->releaseKeyboard();
         return false;
     }
 

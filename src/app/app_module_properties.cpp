@@ -84,6 +84,7 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
     // Graphics
     settings->addSetting(&this->navigationStyle, groupId_graphics);
     settings->addSetting(&this->viewCubeCorner, groupId_graphics);
+    settings->addSetting(&this->defaultPerspective, groupId_graphics);
     settings->addSetting(&this->defaultShowOriginTrihedron, groupId_graphics);
     settings->addSetting(&this->instantZoomFactor, groupId_graphics);
     settings->addSetting(&this->turnViewAngleIncrement, groupId_graphics);
@@ -118,6 +119,7 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
     settings->addResetFunction(groupId_graphics, [this]{
         this->navigationStyle.setValue(View3dNavigationStyle::Vexo);
         this->viewCubeCorner.setValue(Aspect_TOTP_LEFT_LOWER);
+        this->defaultPerspective.setValue(false);
         this->defaultShowOriginTrihedron.setValue(true);
         this->instantZoomFactor.setValue(5.);
         this->turnViewAngleIncrement.setQuantity(5 * Quantity_Degree);
