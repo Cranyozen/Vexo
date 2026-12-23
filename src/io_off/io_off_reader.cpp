@@ -4,6 +4,7 @@
 ****************************************************************************/
 
 #include "io_off_reader.h"
+#include "../base/text_encoding.h"
 
 #include "../base/brep_utils.h"
 #include "../base/caf_utils.h"
@@ -165,6 +166,7 @@ bool OffReader::readFile(const FilePath& filepath, TaskProgress* progress)
 
     std::string strLine;
 
+    skipUtf8Bom(ifs);
     // Consume header keyword
     {
         getNonCommentLine(ifs, strLine);

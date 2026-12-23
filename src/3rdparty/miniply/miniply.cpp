@@ -598,6 +598,9 @@ namespace miniply {
 
     refill_buffer();
 
+    if (m_bufEnd - m_pos >= 6 && std::memcmp(m_pos, "\xef\xbb\xbfply", 6) == 0)
+      m_end = m_pos = m_pos + 3;
+
     m_valid = keyword("ply") && next_line() &&
               keyword("format") && advance() &&
               typed_which(kPLYFileTypes, &m_fileType) && advance() &&

@@ -4,6 +4,9 @@
 ****************************************************************************/
 
 #include "test_io.h"
+#include "../src/base/text_encoding.h"
+#include "../src/base/text_name.h"
+#include <sstream>
 
 #include "../src/base/application.h"
 #include "../src/base/caf_utils.h"
@@ -34,6 +37,45 @@
 Q_DECLARE_METATYPE(Vexo::IO::Format)
 
 namespace Vexo {
+
+void TestIO::textEncoding()
+{
+    using IO::TextEncoding;
+    auto detect = [](const std::string& bytes) {
+        std::istringstream input(bytes);
+        return IO::detectTextEncoding(input);
+    };
+
+    std::istringstream bom("\xef\xbb\xbfOFF");
+    QVERIFY(IO::skipUtf8Bom(bom));
+    QVERIFY(bom.peek() == 'O');
+    std::istringstream partial("\xef\xbb");
+    QVERIFY(!IO::skipUtf8Bom(partial));
+    QVERIFY(partial.peek() == 0xef);
+    QVERIFY(detect("") == TextEncoding::Utf8);
+    QVERIFY(detect("ISO-10303-21;") == TextEncoding::Utf8);
+    QVERIFY(detect("\xef\xbb\xbfHEADER;") == TextEncoding::Utf8);
+    QVERIFY(detect("PRODUCT('\xe4\xb8\xad\xe6\x96\x87')") == TextEncoding::Utf8);
+    QVERIFY(detect("PRODUCT('\xd6\xd0\xce\xc4')") == TextEncoding::Gb);
+    QVERIFY(detect("caf\xe9'") == TextEncoding::Ansi);
+    QVERIFY(detect("\xed\xa0\x80") != TextEncoding::Utf8);
+    QVERIFY(detect("\xf4\x90\x80\x80") != TextEncoding::Utf8);
+    QVERIFY(detect("\xc0\x80") != TextEncoding::Utf8);
+    QVERIFY(detect("\xe4") == TextEncoding::Ansi);
+    const std::string prefix(32767, ' ');
+    QVERIFY(detect(prefix + "\xf0\x9f\x98\x80") == TextEncoding::Utf8);
+    QVERIFY(detect(prefix + "\xd6\xd0") == TextEncoding::Gb);
+}
+
+void TestIO::decodeTextName()
+{
+    const std::string utf8 = "\xe4\xb8\xad\xe6\x96\x87";
+    QVERIFY(IO::decodeTextName(utf8) == utf8);
+#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 5, 0)
+    QVERIFY(IO::decodeTextName("\xd6\xd0\xce\xc4") == utf8);
+    QVERIFY(IO::decodeTextName("caf\xe9") == "caf\xc3\xa9");
+#endif
+}
 
 void TestIO::importModel_data()
 {

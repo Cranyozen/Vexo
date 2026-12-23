@@ -4,6 +4,7 @@
 ****************************************************************************/
 
 #include "io_system.h"
+#include "text_encoding.h"
 
 #include "caf_utils.h"
 #include "document.h"
@@ -69,6 +70,8 @@ Format System::probeFormat(const FilePath& filepath) const
         FormatProbeInput probeInput = {};
         probeInput.filepath = filepath;
         probeInput.contentsBegin = std::string_view(buff.data(), file.gcount());
+        if (probeInput.contentsBegin.substr(0, 3) == utf8Bom)
+            probeInput.contentsBegin.remove_prefix(3);
         probeInput.hintFullSize = filepathFileSize(filepath);
         for (const FormatProbe& fnProbe : m_vecFormatProbe) {
             const Format format = fnProbe(probeInput);

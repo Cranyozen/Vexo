@@ -15,6 +15,8 @@ namespace IO { class System; }
 class TestIO : public QObject {
     Q_OBJECT
 private slots:
+    void textEncoding();
+    void decodeTextName();
     void importModel_data();
     void importModel();
     void failedImportPreservesModel();

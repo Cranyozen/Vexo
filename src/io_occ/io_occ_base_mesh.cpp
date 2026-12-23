@@ -4,6 +4,7 @@
 ****************************************************************************/
 
 #include "io_occ_base_mesh.h"
+#include "io_occ_text_names.h"
 
 #include "../base/caf_utils.h"
 #include "../base/document.h"
@@ -118,6 +119,9 @@ TDF_LabelSequence OccBaseMeshReader::transfer(DocumentPtr doc, TaskProgress* pro
     for (const TDF_Label& shapeLabel : seqShapeLabel)
         deepFixInstanceScaling(shapeLabel, this->messenger());
 
+    if (m_recoverNames)
+        Private::recoverTextNames(seqShapeLabel, m_filepath);
+
     return seqShapeLabel;
 }
 
@@ -131,8 +135,8 @@ void OccBaseMeshReader::applyProperties(const PropertyGroup* params)
     }
 }
 
-OccBaseMeshReader::OccBaseMeshReader(RWMesh_CafReader& reader)
-    : m_reader(reader)
+OccBaseMeshReader::OccBaseMeshReader(RWMesh_CafReader& reader, bool recoverNames)
+    : m_recoverNames(recoverNames), m_reader(reader)
 {
 }
 

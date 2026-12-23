@@ -4,6 +4,7 @@
 ****************************************************************************/
 
 #include "io_dxf.h"
+#include "../base/text_encoding.h"
 
 #include "../base/brep_utils.h"
 #include "../base/cpp_utils.h"
@@ -444,7 +445,7 @@ public:
         return labelShape;
     }
 
-    TDF_Label getOrAddLayerLabel(DxfStringRef dxfLayerName)
+    TDF_Label getOrAddLayerLabel(const std::string& dxfLayerName)
     {
         TDF_Label layerLabel;
         auto it = m_mapLayerNameLabel.find(dxfLayerName);
@@ -485,7 +486,7 @@ public:
     }
 
 private:
-    std::unordered_map<DxfStringRef, TDF_Label> m_mapLayerNameLabel;
+    std::unordered_map<std::string, TDF_Label> m_mapLayerNameLabel;
     std::unordered_map<DxfColorIndex, TDF_Label> m_mapColorIndexLabel;
     DocumentPtr m_doc;
     TDF_LabelSequence m_shapeLabels;
@@ -660,8 +661,20 @@ bool DxfReader::ReaderImpl::read(const FilePath& filepath, TaskProgress* progres
 
     m_fileSize = filepathFileSize(filepath);
     m_progress = progress;
+    const bool bom = skipUtf8Bom(fstr);
     this->parse(fstr);
-    this->setSourceEncoding(this->codePage());
+    if (bom) {
+        this->setSourceEncoding("UTF8");
+    }
+    else if (this->codePage().empty() || !this->setSourceEncoding(this->codePage())) {
+        fstr.clear();
+        fstr.seekg(0);
+        switch (detectTextEncoding(fstr)) {
+        case TextEncoding::Utf8: this->setSourceEncoding("UTF8"); break;
+        case TextEncoding::Gb: this->setSourceEncoding("ANSI_936"); break;
+        case TextEncoding::Ansi: this->setSourceEncoding("ANSI_1252"); break;
+        }
+    }
     return !this->failed();
 }
 
@@ -670,12 +683,16 @@ bool DxfReader::ReaderImpl::setSourceEncoding(std::string_view codepage)
     std::optional<Resource_FormatType> encoding;
 
 #if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 4, 0)
-    if (codepage == "UTF8")
+    if (codepage == "UTF8" || codepage == "UTF-8")
         encoding = Resource_FormatType_UTF8;
     else if (codepage == "ANSI_932") // Japanese
         encoding = Resource_FormatType_SJIS;
-    else if (codepage == "ANSI_936") // UnifiedChinese
+    else if (codepage == "ANSI_936" || codepage == "GBK" || codepage == "GB2312")
+#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 5, 0)
+        encoding = Resource_FormatType_GBK;
+#else
         encoding = Resource_FormatType_GB;
+#endif
     else if (codepage == "ANSI_949") // Korean
         encoding = Resource_FormatType_EUC;
 #endif
@@ -683,8 +700,6 @@ bool DxfReader::ReaderImpl::setSourceEncoding(std::string_view codepage)
 #if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 5, 0)
     if (encoding)
         ; // Encoding already found above
-    else if (codepage == "ANSI_936") // UnifiedChinese
-        encoding = Resource_FormatType_GBK;
     else if (codepage == "ANSI_950") // TradChinese
         encoding = Resource_FormatType_Big5;
     else if (codepage == "ANSI_1250")
@@ -722,7 +737,7 @@ bool DxfReader::ReaderImpl::setSourceEncoding(std::string_view codepage)
         m_messenger->emitWarning(fmt::format(Properties::textIdTr("Codepage '{}' not supported"), codepage));
     }
 
-    return true;
+    return encoding.has_value();
 }
 
 std::string DxfReader::ReaderImpl::toUtf8(const std::string& strSource) const
@@ -1216,8 +1231,9 @@ TDF_LabelSequence DxfReader::transferByGroupLayers(DocumentPtr doc, TaskProgress
         assert(!layerShape.IsNull());
         assert(!objects.empty());
 
-        const TDF_Label layerLabel = transferHelper.getOrAddLayerLabel(layer->name);
-        const TDF_Label shapeLabel = transferHelper.addRootShape(layerShape, layer->name, layerLabel);
+        const auto name = m_impl->toUtf8(std::string(layer->name));
+        const TDF_Label layerLabel = transferHelper.getOrAddLayerLabel(name);
+        const TDF_Label shapeLabel = transferHelper.addRootShape(layerShape, name, layerLabel);
         // Check if all entities have the same color
         const DxfColorIndex aci = objects.front().explicitColorId;
         const bool uniqueColor = std::all_of(objects.cbegin(), objects.cend(), [=](const TransferObject& obj) {
@@ -1251,7 +1267,7 @@ TDF_LabelSequence DxfReader::transferBySingleEntities(DocumentPtr doc, TaskProgr
             continue; // Skip
 
         // Entity name
-        std::string strEntityName = getEntityName(entityVar);
+        std::string strEntityName = m_impl->toUtf8(getEntityName(entityVar));
         {
             unsigned iShape = 1;
             auto it = mapCountByEntityType.find(entityVar.index());
@@ -1265,7 +1281,7 @@ TDF_LabelSequence DxfReader::transferBySingleEntities(DocumentPtr doc, TaskProgr
 
         // Move entity in layer
         DxfStringRef dxfLayerName = getEntityLayerName(entityVar);
-        const TDF_Label layerLabel = transferHelper.getOrAddLayerLabel(dxfLayerName);
+        const TDF_Label layerLabel = transferHelper.getOrAddLayerLabel(m_impl->toUtf8(std::string(dxfLayerName)));
         const TDF_Label shapeLabel = transferHelper.addRootShape(entityShape, strEntityName, layerLabel);
         // Assign color
         const Dxf_LAYER* dxfLayer = m_impl->findLayer(dxfLayerName);
@@ -1323,7 +1339,7 @@ TopoDS_Shape DxfReader::ReaderImpl::createShape(const Dxf_MTEXT& mtext)
         xAxisDir = gp::DX().Transformed(trsf);
     }
 
-    const std::string mTextStr_u8 = this->toUtf8(DxfReader::getPlainMText(mtext.str));
+    const std::string mTextStr_u8 = DxfReader::getPlainMText(this->toUtf8(std::string(mtext.str)));
     const auto occTextStr = string_conv<NCollection_String>(mTextStr_u8);
     const gp_Dir extDir = toOccDir(mtext.extrusionDirection);
     const gp_Ax3 locText(pt, extDir, xAxisDir);
