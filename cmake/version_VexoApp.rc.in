@@ -1,0 +1,31 @@
+#include <windows.h>
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @Vexo_VersionMajor@,@Vexo_VersionMinor@,@Vexo_VersionPatch@,0
+ PRODUCTVERSION @Vexo_VersionMajor@,@Vexo_VersionMinor@,@Vexo_VersionPatch@,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "@Vexo_CompanyName@"
+            VALUE "FileDescription",  "@VexoApp_Description@"
+            VALUE "FileVersion",      "@Vexo_Version@"
+            VALUE "InternalName",     "vexo"
+            VALUE "OriginalFilename", "vexo.exe"
+            VALUE "ProductName",      "Vexo"
+            VALUE "ProductVersion",   "@Vexo_Version@"
+            VALUE "LegalCopyright",   "@Vexo_Copyright@"
+        END
+    END
+
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="qt/etc/qt.conf">qt.conf</file>
+        <file alias="opencascade.conf">opencascade.conf</file>
+    </qresource>
+</RCC>

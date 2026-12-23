@@ -1,0 +1,7 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/i18n">
+<file>vexo_en.qm</file>
+<file>vexo_fr.qm</file>
+<file>vexo_zh.qm</file>
+</qresource>
+</RCC>

@@ -1,0 +1,17 @@
+/****************************************************************************
+** Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
+** SPDX-License-Identifier: BSD-2-Clause
+****************************************************************************/
+
+#pragma once
+
+namespace Vexo {
+
+const char strVersion[] = "@Vexo_Version@";
+const char strVersionCommitId[] = "@Vexo_VersionCommit@";
+const unsigned versionRevisionNumber = @Vexo_VersionRevNum@;
+const unsigned versionMajor = @Vexo_VersionMajor@;
+const unsigned versionMinor = @Vexo_VersionMinor@;
+const unsigned versionPatch = @Vexo_VersionPatch@;
+
+} // namespace Vexo
