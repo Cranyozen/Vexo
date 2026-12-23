@@ -444,8 +444,13 @@ static int runApp(QCoreApplication* qtApp)
     ioSystem->addFactoryWriter(std::make_unique<IO::OffFactoryWriter>());
     ioSystem->addFactoryWriter(std::make_unique<IO::PlyFactoryWriter>());
     ioSystem->addFactoryWriter(IO::GmioFactoryWriter::create());
-    ioSystem->addFactoryWriter(std::make_unique<IO::ImageFactoryWriter>(guiApp.get()));
     IO::addPredefinedFormatProbes(ioSystem);
+    auto previewFormat = IO::Format_Unknown;
+#ifdef VEXO_EMBEDDED_RENDERER
+    if (!args.listFilepathToOpen.empty())
+        previewFormat = ioSystem->probeFormat(args.listFilepathToOpen.front());
+#endif
+    ioSystem->addFactoryWriter(std::make_unique<IO::ImageFactoryWriter>(guiApp.get(), previewFormat));
     appModule->properties()->IO_bindParameters(ioSystem);
     appModule->properties()->retranslate();
 

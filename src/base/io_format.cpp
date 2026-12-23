@@ -54,7 +54,7 @@ std::string_view formatName(Format format)
     case Format_PLY:   return "Polygon File Format";
     case Format_OFF:   return "Object File Format";
     case Format_3DS:   return "3DS Max File";
-    case Format_3MF:   return "33D Manufacturing Format";
+    case Format_3MF:   return "3D Manufacturing Format";
     case Format_COLLADA: return "COLLAborative Design Activity(ISO/PAS 17506)";
     case Format_FBX:   return "Filmbox";
     case Format_X3D:   return "Extensible 3D Graphics(ISO/IEC 19775/19776/19777)";

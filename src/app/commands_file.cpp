@@ -31,7 +31,7 @@ namespace Vexo {
 
 namespace {
 
-QString fileFilter(IO::Format format)
+QString fileFilter(IO::Format format, QStringList* allPatterns = nullptr)
 {
     if (format == IO::Format_Unknown)
         return {};
@@ -47,6 +47,9 @@ QString fileFilter(IO::Format format)
         filter += " *." + qsuffix.toUpper();
 #endif
     }
+
+    if (allPatterns)
+        allPatterns->append(filter);
 
     //: %1 is the format identifier and %2 is the file filters string
     return Command::tr("%1 files(%2)")
@@ -88,13 +91,18 @@ struct OpenFileNames {
         OpenFileNames result;
         result.lastIoSettings = ImportExportSettings::load();
         QStringList listFormatFilter;
+        QStringList allPatterns;
         for (IO::Format format : AppModule::get()->ioSystem()->readerFormats())
-            listFormatFilter += fileFilter(format);
+            listFormatFilter += fileFilter(format, &allPatterns);
 
+        allPatterns.removeDuplicates();
+        const QString modelsFilter = Command::tr("%1 files(%2)")
+                .arg(QStringLiteral("Vexo"), allPatterns.join(QLatin1Char(' ')));
+        listFormatFilter.prepend(modelsFilter);
         const QString allFilesFilter = Command::tr("All files(*.*)");
         listFormatFilter.append(allFilesFilter);
         if (!listFormatFilter.contains(result.lastIoSettings.selectedFilter))
-            result.lastIoSettings.selectedFilter = allFilesFilter;
+            result.lastIoSettings.selectedFilter = modelsFilter;
 
         const QString dlgTitle = Command::tr("Select Part File");
         const QString dlgOpenDir = filepathTo<QString>(result.lastIoSettings.openDir);

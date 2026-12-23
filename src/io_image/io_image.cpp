@@ -19,14 +19,20 @@
 #include "../base/property_enumeration.h"
 #include "../base/task_progress.h"
 #include "../base/tkernel_utils.h"
+#include "../base/xcaf.h"
 #include "../graphics/graphics_scene.h"
 #include "../graphics/graphics_utils.h"
 #include "../gui/gui_application.h"
 
 #include <Aspect_Window.hxx>
+#include <AIS_Shape.hxx>
+#include <AIS_DisplayMode.hxx>
+#include <V3d_AmbientLight.hxx>
 #include <Graphic3d_GraphicDriver.hxx>
 #include <Image_AlienPixMap.hxx>
 #include <V3d_View.hxx>
+#include <V3d_DirectionalLight.hxx>
+#include <V3d_Viewer.hxx>
 
 #include <fmt/format.h>
 #include <gsl/util>
@@ -201,13 +207,30 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
 
     // Create 3D view
     GraphicsScene gfxScene;
+    if (m_params.previewFormat != Format_Unknown) {
+        // A side light separates adjacent faces even on untextured mesh models.
+        gfxScene.v3dViewer()->SetLightOff();
+        auto fill = makeOccHandle<V3d_AmbientLight>();
+        fill->SetIntensity(0.65f);
+        gfxScene.v3dViewer()->SetLightOn(fill);
+        auto key = makeOccHandle<V3d_DirectionalLight>(gp_Dir(-0.35, 0.65, -1.0));
+        key->SetIntensity(0.9f);
+        gfxScene.v3dViewer()->SetLightOn(key);
+        if (m_params.previewFormat == Format_DXF)
+            m_params.cameraOrientation = gp_Vec(0, 0, 1);
+    }
     OccHandle<V3d_View> view = ImageWriter::createV3dView(&gfxScene, m_params);
+    if (m_params.previewFormat != Format_Unknown)
+        view->SetShadingModel(Graphic3d_TOSM_FACET);
 
+    std::vector<std::pair<GraphicsObjectPtr, TDF_Label>> gltfObjects;
     auto fnMapGraphicsObject = [&](const TDF_Label& labelEntity) {
         auto driver = m_guiApp->findCompatibleGraphicsObjectDriver(labelEntity);
         if (driver) {
             auto gfxObject = driver->createObject(labelEntity);
             gfxScene.addObject(gfxObject);
+            if (m_params.previewFormat == Format_GLTF && XCaf::isShape(labelEntity))
+                gltfObjects.emplace_back(gfxObject, labelEntity);
             auto itDisplayMode = m_params.m_driverDisplayModes.find(driver);
             if (itDisplayMode != m_params.m_driverDisplayModes.cend())
                 driver->applyDisplayMode(gfxObject, itDisplayMode->second);
@@ -239,6 +262,33 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
     OccHandle<Image_AlienPixMap> pixmap = ImageWriter::createImage(view);
     if (!pixmap)
         return false;
+
+    // A missing texture decoder can leave only a black silhouette on the dark card.
+    // Retry with the same shapes and camera, bypassing the material in this preview only.
+    if (!gltfObjects.empty()) {
+        bool lit = false;
+        for (int y = 0; !lit && y < int(pixmap->Height()); y += 3) {
+            for (int x = 0; x < int(pixmap->Width()); x += 3) {
+                const auto rgb = pixmap->PixelColor(x, y).GetRGB();
+                if (rgb.Red() > 0.2 || rgb.Green() > 0.2 || rgb.Blue() > 0.2) {
+                    lit = true;
+                    break;
+                }
+            }
+        }
+        if (!lit) {
+            for (const auto& entry : gltfObjects) {
+                gfxScene.eraseObject(entry.first);
+                auto neutral = makeOccHandle<AIS_Shape>(XCaf::shape(entry.second));
+                neutral->SetDisplayMode(AIS_Shaded);
+                neutral->SetColor(Quantity_NOC_GRAY80);
+                gfxScene.addObject(neutral);
+            }
+            auto retry = ImageWriter::createImage(view);
+            if (retry)
+                pixmap = retry;
+        }
+    }
 
     const bool okSave = pixmap->Save(filepathTo<TCollection_AsciiString>(filepath));
     return okSave;
@@ -365,8 +415,8 @@ void ImageWriter::Parameters::setDisplayMode(const GraphicsObjectDriverPtr& driv
 }
 
 
-ImageFactoryWriter::ImageFactoryWriter(GuiApplication* guiApp)
-    : m_guiApp(guiApp)
+ImageFactoryWriter::ImageFactoryWriter(GuiApplication* guiApp, Format previewFormat)
+    : m_guiApp(guiApp), m_previewFormat(previewFormat)
 {
 }
 
@@ -378,8 +428,11 @@ gsl::span<const Format> ImageFactoryWriter::formats() const
 
 std::unique_ptr<Writer> ImageFactoryWriter::create(Format format) const
 {
-    if (format == Format_Image)
-        return std::make_unique<ImageWriter>(m_guiApp);
+    if (format == Format_Image) {
+        auto writer = std::make_unique<ImageWriter>(m_guiApp);
+        writer->parameters().previewFormat = m_previewFormat;
+        return writer;
+    }
 
     return {};
 }

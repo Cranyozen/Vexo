@@ -13,7 +13,7 @@
 namespace Vexo {
 
 // Bump this when changing the camera, background or display mode.
-static const auto renderVersion = QStringLiteral("vexo-2");
+static const auto renderVersion = QStringLiteral("vexo-3");
 static const auto versionKey = QStringLiteral("VexoPreview");
 
 static bool hasContent(const QImage& img)

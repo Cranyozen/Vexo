@@ -2,7 +2,7 @@
 
 [项目主页](https://github.com/Cranyozen/Vexo) · [问题反馈](https://github.com/Cranyozen/Vexo/issues) · [构建状态](https://github.com/Cranyozen/Vexo/actions)
 
-本项目是基于 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 的非官方二次开发版本，采用 BSD 2-Clause 许可。支持 STEP、STL、OBJ 和 3MF，提供中文界面、模型标签页、最近文件预览与交互测量。
+Vexo 是基于 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 的非官方二次开发版本，采用 BSD 2-Clause 许可。提供中文界面、模型标签页、最近文件预览和交互测量。
 
 ## 使用
 
@@ -20,7 +20,29 @@
 
 自动模式的 XYZ 表示两个中心在各轴上的绝对距离。最大距离采用采样估算，标有 ≈。小数位数只影响显示。网格特征由三角形推断，圆弧和曲面的识别受网格密度影响。需要精确几何时优先使用 STEP。
 
-拓竹 3MF 兼容导入用于几何预览，不还原切片、打印参数和耗材涂色。首页会调用同一程序的后台模式修复失效缩略图。
+## 模型格式与缩略图
+
+Windows x64 版启用 Assimp 后，以下 18 类格式的 19 个样例均已通过导入和首页缩略图渲染测试。每个样例通过同一程序的后台模式读取并输出 PNG。结果仅覆盖表中实测扩展名和样例版本，不代表完整的编辑、动画、材质或导出支持。
+
+| 类别 | 实测格式与扩展名 |
+| --- | --- |
+| 工程模型 | STEP `.step`、IGES `.iges`、OpenCascade BREP `.brep`、DXF `.dxf` |
+| 网格与打印 | STL `.stl`、OBJ `.obj`、PLY `.ply`、OFF `.off`、AMF `.amf`、3MF `.3mf` |
+| 三维场景 | glTF `.gltf` 和 `.glb`、VRML `.wrl`、FBX `.fbx`、3DS `.3ds`、Collada `.dae`、X3D `.x3d`、DirectX `.x`、Blender `.blend` |
+
+- 首页使用 912 × 576 深色预览。DXF 使用俯视图，其他格式默认使用等轴视图。返回首页后，程序会在后台重建旧版、损坏或源文件时间发生变化的缓存，生成成功后替换旧图。
+- glTF 和 OBJ 的外部资源请保持原有相对路径。实测带贴图的 GLB 样例在预览中使用中性材质回退，未还原原始纹理。仅修改外部资源不会触发缓存刷新。
+- 拓竹 3MF 兼容导入用于几何预览，不还原切片、打印参数和耗材涂色。Blender 样例来自 2.48，新版文件的兼容性取决于 Assimp。
+
+## Windows 文件关联
+
+双击 [register-vexo.cmd](scripts/windows-local/register-vexo.cmd) 或在项目根目录运行以下命令，将上表中的扩展名和常用别名 `.stp`、`.igs`、`.vrml` 注册到当前用户的“打开方式”。共 22 个扩展名，保留已有默认应用。移动程序后需重新注册。
+
+```powershell
+.\scripts\windows-local\file-associations.ps1
+```
+
+如需默认双击打开，可在 Windows“设置 → 应用 → 默认应用”中选择 Vexo。撤销注册可运行 `.\scripts\windows-local\file-associations.ps1 -Unregister`。缩略图显示在 Vexo 首页，脚本不安装资源管理器缩略图扩展。
 
 ## 项目结构
 
@@ -67,11 +89,10 @@ Git 和 CMake 共用项目根目录。以下命令从仓库根目录执行。脚
 
 1. 启动 `dist/vexo.exe`，打开 `tests/inputs/cube.step`，确认模型、工具栏图标与中文菜单正常。
 2. 测量立方体的两个相邻面，中心距应约为 7.07 mm，最小距离为 0 mm。切换小数位并清除标注。
-3. 在工作区已有测试配置时，从仓库根目录运行以下命令，检查退出码为 0 且生成的 PNG 包含模型。
+3. 使用 PowerShell 7 和 Git，在项目根目录运行下方回归测试。脚本使用仓库中的 10 个样例，首次运行时从 [Assimp v6.0.2 测试目录](https://github.com/assimp/assimp/tree/v6.0.2/test/models) 下载另外 9 个样例并核对 Git 对象 ID。测试检查进程退出码、PNG 尺寸、前景和亮度。结果位于 `checks/formats/`，可逐张检查几何和材质。
 
 ```powershell
-$p = Start-Process .\dist\vexo.exe -ArgumentList '--thumbnail checks/integrated.ini tests/inputs/cube.step checks/results/cube.png' -Wait -PassThru
-$p.ExitCode
+.\scripts\windows-local\test-formats.ps1
 ```
 
 ## 代码导航

@@ -68,6 +68,7 @@ public:
     };
 
     struct Parameters {
+        Format previewFormat = Format_Unknown;
         int width = 128;
         int height = 128;
         Quantity_Color backgroundColorStart = Quantity_NOC_BLACK;
@@ -101,13 +102,14 @@ private:
 
 class ImageFactoryWriter : public FactoryWriter {
 public:
-    explicit ImageFactoryWriter(GuiApplication* guiApp);
+    explicit ImageFactoryWriter(GuiApplication* guiApp, Format previewFormat = Format_Unknown);
     gsl::span<const Format> formats() const override;
     std::unique_ptr<Writer> create(Format format) const override;
     std::unique_ptr<PropertyGroup> createProperties(Format format, PropertyGroup* parentGroup) const override;
 
 private:
     GuiApplication* m_guiApp = nullptr;
+    Format m_previewFormat;
 };
 
 } // namespace Vexo::IO
