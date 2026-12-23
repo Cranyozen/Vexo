@@ -38,7 +38,7 @@ public:
     const TaskProgress* parent() const { return m_parent; }
     TaskProgress* parent() { return m_parent; }
 
-    bool isAbortRequested() const { return m_isAbortRequested; }
+    bool isAbortRequested() const { return m_isAbortRequested || (m_parent && m_parent->isAbortRequested()); }
     static bool isAbortRequested(const TaskProgress* progress);
 
     // Disable copy
@@ -60,7 +60,7 @@ private:
     double m_portionSize{-1.};
     std::atomic<double> m_value = 0.;
     std::string m_step;
-    bool m_isAbortRequested{false};
+    std::atomic<bool> m_isAbortRequested{false};
 };
 
 } // namespace Vexo

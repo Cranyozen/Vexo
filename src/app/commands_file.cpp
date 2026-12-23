@@ -5,7 +5,10 @@
 
 #include "commands_file.h"
 #include "step_cache.h"
+#include <QTimer>
 #ifdef VEXO_BENCHMARK
+#include <thread>
+#include <chrono>
 #include "../gui/v3d_view_controller.h"
 #include <QTimer>
 #include <QFile>
@@ -206,10 +209,33 @@ void FileCommandTools::openDocumentsFromList(IAppContext* context, gsl::span<con
                 QElapsedTimer chrono;
                 chrono.start();
                 const auto doc = app->findDocumentByIdentifier(newDocId);
-                StepCache cache(fp, appModule);
-                const bool hit = cache.restore(doc, app);
+#ifdef VEXO_BENCHMARK
+                if (qEnvironmentVariableIsSet("VEXO_BENCH_ABORT_AFTER_MS")) {
+                    const int delay = qEnvironmentVariableIntValue("VEXO_BENCH_ABORT_AFTER_MS");
+                    std::thread([=] {
+                        QElapsedTimer t;
+                        t.start();
+                        QFile log(qEnvironmentVariable("VEXO_BENCH_LOG"));
+                        log.open(QIODevice::Append);
+                        while (t.elapsed() < delay) {
+                            std::this_thread::sleep_for(std::chrono::seconds(5));
+                            log.write(fmt::format("t={} progress={:.1f}\n", t.elapsed(), context->taskMgr()->progress(progress->taskId())).c_str());
+                            log.flush();
+                        }
+                        QElapsedTimer r;
+                        r.start();
+                        context->taskMgr()->requestAbort(progress->taskId());
+                        while (!context->taskMgr()->waitForDone(progress->taskId(), 50)) {}
+                        log.write(fmt::format("abort_response={}\n", r.elapsed()).c_str());
+                        log.flush();
+                        std::_Exit(0);
+                    }).detach();
+                }
+#endif
+                StepCache cache(fp, appModule, progress);
+                const bool hit = !TaskProgress::isAbortRequested(progress) && cache.restore(doc, app);
                 bool standalone = false;
-                const bool okImport = hit ||
+                const bool okImport = hit || (!TaskProgress::isAbortRequested(progress) &&
                     appModule->ioSystem()->importInDocument()
                         .afterSingleTransfer([&](const IO::Reader& reader) {
                             const auto step = dynamic_cast<const IO::OccStepReader*>(&reader);
@@ -234,7 +260,15 @@ void FileCommandTools::openDocumentsFromList(IAppContext* context, gsl::span<con
                         .withEntityPostProcessInfoProgress(20, Command::textIdTr("Mesh BRep shapes"))
                         .withMessenger(appModule)
                         .withTaskProgress(progress)
-                    .execute();
+                    .execute());
+                if (TaskProgress::isAbortRequested(progress)) {
+                    // Discard the partially loaded document from the GUI thread
+                    QTimer::singleShot(0, qApp, [=] {
+                        if (!app->findDocumentByIdentifier(newDocId).IsNull())
+                            FileCommandTools::closeDocument(context, newDocId);
+                    });
+                    return;
+                }
 #ifdef VEXO_BENCHMARK
                 if (qEnvironmentVariableIsSet("VEXO_BENCH_LOG")) {
                     const auto ms = chrono.elapsed();

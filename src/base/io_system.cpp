@@ -243,8 +243,11 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
             );
         }
 
-        if (!taskData.reader->readFile(taskData.filepath, &progress))
+        if (!taskData.reader->readFile(taskData.filepath, &progress)) {
+            if (TaskProgress::isAbortRequested(&progress))
+                return false;
             return fnReadFileError(taskData, textIdTr("File read problem"));
+        }
 
         return true;
     };
@@ -256,7 +259,7 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
         TaskProgress progress(taskData.progress, portionSize, textIdTr("Transferring file"));
         if (taskData.reader && !TaskProgress::isAbortRequested(&progress)) {
             taskData.seqTransferredEntity = taskData.reader->transfer(doc, &progress);
-            if (taskData.seqTransferredEntity.IsEmpty())
+            if (taskData.seqTransferredEntity.IsEmpty() && !TaskProgress::isAbortRequested(&progress))
                 fnAddError(taskData, textIdTr("File transfer problem"));
         }
 
@@ -271,6 +274,8 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
         );
         const double subPortionSize = 100. / double(taskData.seqTransferredEntity.Size());
         for (const TDF_Label& labelEntity : taskData.seqTransferredEntity) {
+            if (TaskProgress::isAbortRequested(&progress))
+                break;
             TaskProgress subProgress(&progress, subPortionSize);
             args.entityPostProcess(labelEntity, &subProgress);
         }
@@ -308,7 +313,8 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
             if (taskData.fileFormat == Format_STEP)
                 taskData.reader.reset();
             fnPostProcess(taskData);
-            fnAddModelTreeEntities(taskData);
+            if (!TaskProgress::isAbortRequested(rootProgress))
+                fnAddModelTreeEntities(taskData);
         }
 
         fnDispatchMessages(taskData);

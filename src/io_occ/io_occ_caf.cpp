@@ -26,7 +26,10 @@
 #include <StepBasic_SiUnitAndMassUnit.hxx>
 #include <StepBasic_SiUnitAndLengthUnit.hxx>
 #include <StepRepr_MeasureRepresentationItem.hxx>
+#include <fstream>
+#include <istream>
 #include <unordered_map>
+#include <vector>
 #include <gsl/util>
 
 namespace Vexo::IO::Private {
@@ -135,8 +138,64 @@ bool cafReadFile(IGESCAFControl_Reader& reader, const FilePath& filepath, TaskPr
     return cafGenericReadFile(reader, filepath, progress);
 }
 
+namespace {
+
+// Feeds the STEP parser from a file while reporting progress. Returning end-of-file
+// once the user aborts is the only way to interrupt OpenCascade's parser.
+class ProgressFileBuf : public std::streambuf {
+public:
+    ProgressFileBuf(const FilePath& filepath, TaskProgress* progress)
+        : m_file(filepath, std::ios::binary), m_progress(progress), m_buffer(1 << 20)
+    {
+        if (m_file) {
+            m_file.seekg(0, std::ios::end);
+            m_size = m_file.tellg();
+            m_file.seekg(0, std::ios::beg);
+        }
+    }
+    bool isOpen() const { return bool(m_file); }
+    bool aborted() const { return m_aborted; }
+
+protected:
+    int_type underflow() override
+    {
+        if (!m_file || TaskProgress::isAbortRequested(m_progress)) {
+            m_aborted = m_aborted || bool(m_file);
+            return traits_type::eof();
+        }
+        m_file.read(m_buffer.data(), std::streamsize(m_buffer.size()));
+        const auto count = size_t(m_file.gcount());
+        if (count == 0)
+            return traits_type::eof();
+        m_read += count;
+        if (m_progress && m_size > 0)
+            m_progress->setValue(100. * double(m_read) / double(m_size));
+        setg(m_buffer.data(), m_buffer.data(), m_buffer.data() + count);
+        return traits_type::to_int_type(m_buffer[0]);
+    }
+
+private:
+    std::ifstream m_file;
+    TaskProgress* m_progress = nullptr;
+    std::vector<char> m_buffer;
+    long long m_size = 0;
+    long long m_read = 0;
+    bool m_aborted = false;
+};
+
+} // namespace
+
 bool cafReadFile(STEPCAFControl_Reader& reader, const FilePath& filepath, TaskProgress* progress) {
+#if OCC_VERSION_HEX >= 0x070900
+    ProgressFileBuf buf(filepath, progress);
+    if (!buf.isOpen())
+        return false;
+    std::istream stream(&buf);
+    const IFSelect_ReturnStatus status = reader.ReadStream(filepath.u8string().c_str(), stream);
+    return status == IFSelect_RetDone && !buf.aborted();
+#else
     return cafGenericReadFile(reader, filepath, progress);
+#endif
 }
 
 TDF_LabelSequence cafTransfer(IGESCAFControl_Reader& reader, DocumentPtr doc, TaskProgress* progress) {

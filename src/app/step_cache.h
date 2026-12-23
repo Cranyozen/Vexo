@@ -25,7 +25,7 @@ namespace Vexo {
 // data into an existing document. Cache before compound expansion.
 class StepCache {
 public:
-    StepCache(const FilePath& fp, AppModule* module)
+    StepCache(const FilePath& fp, AppModule* module, TaskProgress* progress = nullptr)
     {
 #if OCC_VERSION_HEX >= 0x070900
         QFile input(filepathTo<QString>(fp));
@@ -51,7 +51,18 @@ public:
         hash.addData(key);
         if (qEnvironmentVariableIsSet("VEXO_FAST_STEP"))
             hash.addData("no-colors-layers", 16);
-        if (!hash.addData(&input) || !sourceUnchanged())
+        {
+            TaskProgress hashProgress(progress, 5, Command::textIdTr("Checking cache"));
+            QByteArray chunk(4 << 20, Qt::Uninitialized);
+            qint64 done = 0;
+            for (qint64 n; (n = input.read(chunk.data(), chunk.size())) > 0; ) {
+                if (TaskProgress::isAbortRequested(progress)) return;
+                hash.addData(chunk.constData(), int(n));
+                done += n;
+                hashProgress.setValue(100. * double(done) / double(m_size));
+            }
+        }
+        if (!sourceUnchanged())
             return;
         const auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         if (root.isEmpty()) return;
