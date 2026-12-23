@@ -16,7 +16,8 @@ QColor accent(const QString& suffix)
         {"ply", 0x517c13}, {"glb gltf", 0x008052}, {"fbx", 0xb92584},
         {"dae zae", 0x9a39b6}, {"3ds", 0x3752ae}, {"x", 0x357a42},
         {"blend blender blend1 blend2", 0xb66800}, {"wrl wrz vrml", 0x216e92},
-        {"x3d x3dv x3db x3dz x3dbz x3dvz", 0x5540bc}
+        {"x3d x3dv x3db x3dz x3dbz x3dvz", 0x5540bc},
+        {"zpac", 0x007e83}
     };
     for (const auto& group : groups) {
         if (QString::fromLatin1(group.suffixes).split(' ').contains(suffix, Qt::CaseInsensitive))

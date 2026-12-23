@@ -57,6 +57,7 @@ QString description(IO::Format format)
     case Format_OFF: return localized("顶点与多边形面片", "Vertices and faces", "Sommets et faces");
     case Format_GLTF: return localized("实时渲染与网络场景", "Real-time 3D scenes", "Scènes 3D en temps réel");
     case Format_Blender: return localized("Blender 工程与备份", "Blender project or backup", "Projet ou copie Blender");
+    case Format_ZPAC: return localized("CLO / Marvelous Designer 三维服装", "CLO / Marvelous Designer garments", "Vêtements CLO / Marvelous Designer");
     case Format_3MF: case Format_AMF:
         return localized("增材制造与打印模型", "Additive manufacturing", "Fabrication additive");
     case Format_VRML: case Format_X3D:
