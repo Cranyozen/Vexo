@@ -62,6 +62,7 @@ CommandChangeProjection::CommandChangeProjection(IAppContext* context)
                     Graphic3d_Camera::Projection_Orthographic :
                     Graphic3d_Camera::Projection_Perspective
             );
+            AppModule::get()->properties()->defaultPerspective.setValue(action == m_actionPersp);
             guiDoc->graphicsView().redraw();
         }
     });

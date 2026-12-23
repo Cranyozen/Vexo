@@ -28,6 +28,7 @@ namespace Vexo { class TaskProgress; }
 namespace Vexo::IO::Private {
 
 std::mutex& cafGlobalMutex();
+bool hasMeshOnlyFaces(gsl::span<const ApplicationItem> items);
 
 #define VexoIO_CafGlobalScopedLock(name) \
     [[maybe_unused]] std::scoped_lock name(Vexo::IO::Private::cafGlobalMutex())

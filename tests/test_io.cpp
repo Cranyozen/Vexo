@@ -12,6 +12,13 @@
 #include "../src/base/string_conv.h"
 #include "../src/io_dxf/io_dxf.h"
 #include "../src/io_occ/io_occ.h"
+#include "../src/io_occ/io_occ_stl.h"
+#if OCC_VERSION_HEX >= 0x070500
+#include "../src/io_occ/io_occ_gltf_writer.h"
+#endif
+#include "../src/base/brep_utils.h"
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
 #include "../src/io_off/io_off_reader.h"
 #include "../src/io_off/io_off_writer.h"
 #include "../src/io_ply/io_ply_reader.h"
@@ -59,6 +66,128 @@ void TestIO::failedImportPreservesModel()
     QVERIFY(!m_ioSystem->importInDocument().targetDocument(doc).withFilepath(missing).execute());
     QCOMPARE(doc->entityCount(), count);
     QCOMPARE(doc->firstEntityNodeLabel(), original);
+}
+
+void TestIO::IO_gltfTransform_test()
+{
+#if OCC_VERSION_HEX >= 0x070500
+    auto app = makeOccHandle<Application>();
+    auto doc = app->newDocument();
+    const auto sphere = BRepPrimAPI_MakeSphere(10.).Shape();
+    BRepMesh_IncrementalMesh initial(sphere, 1.);
+    const auto part = doc->newEntityShapeLabel();
+    doc->xcaf().setShape(part, sphere);
+    const auto assembly = doc->newEntityShapeLabel();
+    doc->xcaf().setShape(assembly, BRepUtils::makeEmptyCompound());
+    gp_Trsf placement;
+    placement.SetTranslation(gp_Vec(100, 0, 0));
+    doc->xcaf().shapeTool()->AddComponent(assembly, part, TopLoc_Location(placement));
+    doc->xcaf().shapeTool()->UpdateAssemblies();
+    doc->addEntityTreeNode(assembly);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const ApplicationItem item(doc);
+    for (bool matrix : { true, false }) {
+        IO::OccGltfWriter writer;
+        writer.parameters().format = IO::OccGltfWriter::Format::Json;
+        writer.parameters().transformationFormat = matrix ? RWGltf_WriterTrsfFormat_Mat4 : RWGltf_WriterTrsfFormat_TRS;
+        writer.parameters().forceExportUV = matrix;
+        QVERIFY(writer.transfer({ &item, 1 }, nullptr));
+        QFile file(dir.filePath("part.gltf"));
+        QVERIFY(writer.writeFile(file.fileName().toStdString(), nullptr));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto json = file.readAll();
+        QCOMPARE(json.contains("\"matrix\""), matrix);
+        QCOMPARE(json.contains("\"translation\""), !matrix);
+        QCOMPARE(json.contains("\"TEXCOORD_0\""), matrix);
+    }
+#else
+    QSKIP("glTF export requires OCCT 7.5");
+#endif
+}
+
+void TestIO::IO_stlRemesh_test()
+{
+    auto app = makeOccHandle<Application>();
+    auto doc = app->newDocument();
+    const auto sphere = BRepPrimAPI_MakeSphere(10.).Shape();
+    BRepMesh_IncrementalMesh initial(sphere, 1., false, 0.8);
+    const auto face = TopoDS::Face(TopExp_Explorer(sphere, TopAbs_FACE).Current());
+    TopLoc_Location loc;
+    const auto original = BRep_Tool::Triangulation(face, loc);
+    QVERIFY(!original.IsNull());
+    const auto label = doc->newEntityShapeLabel();
+    doc->xcaf().setShape(label, sphere);
+    doc->addEntityTreeNode(label);
+    auto props = IO::OccStlWriter::createProperties(nullptr);
+    double angle = 0.8;
+    IO::OccStlWriter::setMesher(props.get(), [&](const TopoDS_Shape& shape, TaskProgress*) {
+        BRepMesh_IncrementalMesh remesh(shape, 1., false, angle);
+    });
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto file = dir.filePath("sphere.stl");
+    auto exportSphere = [&] {
+        return m_ioSystem->exportApplicationItems().targetFile(file.toStdString())
+                .targetFormat(IO::Format_STL).withItem(ApplicationItem{doc})
+                .withParameters(props.get()).execute();
+    };
+    QVERIFY(exportSphere());
+    const auto coarseSize = QFileInfo(file).size();
+    angle = 0.1;
+    QVERIFY(exportSphere());
+    QVERIFY(QFileInfo(file).size() > coarseSize);
+    QVERIFY(BRep_Tool::Triangulation(face, loc) == original);
+}
+
+void TestIO::IO_meshOnlyCadExport_test()
+{
+    auto app = makeOccHandle<Application>();
+    auto doc = app->newDocument();
+    QVERIFY(m_ioSystem->importInDocument().targetDocument(doc)
+            .withFilepath("tests/inputs/face_trsf_scale_almost_1.stl").execute());
+    QVERIFY(doc->entityCount() > 0);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    for (auto format : { IO::Format_STEP, IO::Format_IGES }) {
+        const auto file = dir.filePath(format == IO::Format_STEP ? "part.step" : "part.iges");
+        QVERIFY(!m_ioSystem->exportApplicationItems().targetFile(file.toStdString())
+                .targetFormat(format).withItem(ApplicationItem{doc}).execute());
+        QVERIFY(!QFile::exists(file));
+    }
+}
+
+void TestIO::IO_stepDensity_test()
+{
+    QFile cube("tests/inputs/cube.step");
+    QVERIFY(cube.open(QIODevice::ReadOnly));
+    const QByteArray source = cube.readAll();
+    for (bool kilo : { false, true }) {
+        QByteArray data = source;
+        QByteArray material = R"(#400 = PROPERTY_DEFINITION('material','',#5);
+#401 = PROPERTY_DEFINITION_REPRESENTATION(#400,#402);
+#402 = REPRESENTATION('material',(#403,#404),#345);
+#403 = DESCRIPTIVE_REPRESENTATION_ITEM('Steel','Steel');
+#404 = MEASURE_REPRESENTATION_ITEM('density',NUMERIC_MEASURE(VALUE),#405);
+#405 = DERIVED_UNIT((#406,#407));
+#406 = DERIVED_UNIT_ELEMENT(#408,1.);
+#407 = DERIVED_UNIT_ELEMENT(#409,-3.);
+#408 = ( MASS_UNIT() NAMED_UNIT(*) SI_UNIT(PREFIX,.GRAM.) );
+#409 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.) );
+)";
+        material.replace("PREFIX", kilo ? ".KILO." : "$");
+        material.replace("VALUE", kilo ? "7850." : "7850000.");
+        data.insert(data.lastIndexOf("ENDSEC;"), material);
+        QTemporaryFile file("tests/outputs/density-XXXXXX.step");
+        QVERIFY(file.open());
+        QCOMPARE(file.write(data), qint64(data.size()));
+        file.close();
+        auto app = makeOccHandle<Application>();
+        auto doc = app->newDocument();
+        const FilePath path = file.fileName().toStdString();
+        QVERIFY(m_ioSystem->importInDocument().targetDocument(doc).withFilepath(path).execute());
+        QCOMPARE(XCaf::shapeMaterialDensity(doc->firstEntityNodeLabel()).value(), 7850.);
+    }
 }
 
 void TestIO::IO_Reload_bugGitHub332_test()

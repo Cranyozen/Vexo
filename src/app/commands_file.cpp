@@ -64,8 +64,13 @@ struct ImportExportSettings {
 
     static ImportExportSettings load()
     {
+        auto dir = AppModule::get()->properties()->lastOpenDir.value();
+        // Older versions stored the full filename, which may no longer exist.
+        if (!dir.empty() && !QFileInfo(filepathTo<QString>(dir)).isDir())
+            dir = dir.parent_path();
+
         return {
-            AppModule::get()->properties()->lastOpenDir.value(),
+            dir,
             to_QString(AppModule::get()->properties()->lastSelectedFormatFilter.value())
         };
     }
@@ -114,7 +119,8 @@ struct OpenFileNames {
                     parentWidget, dlgTitle, dlgOpenDir, dlgFilter, dlgPtrSelFilter
                 );
             result.listFilepath.clear();
-            result.listFilepath.push_back(filepathFrom(strFilepath));
+            if (!strFilepath.isEmpty())
+                result.listFilepath.push_back(filepathFrom(strFilepath));
         }
         else {
             const QStringList listStrFilePath =
@@ -127,7 +133,7 @@ struct OpenFileNames {
         }
 
         if (!result.listFilepath.empty()) {
-            result.lastIoSettings.openDir = result.listFilepath.front();
+            result.lastIoSettings.openDir = result.listFilepath.front().parent_path();
             ImportExportSettings::save(result.lastIoSettings);
         }
 
@@ -429,11 +435,14 @@ CommandExportSelectedApplicationItems::CommandExportSelectedApplicationItems(IAp
 void CommandExportSelectedApplicationItems::execute()
 {
     auto appModule = AppModule::get();
-    if (this->guiApp()->selectionModel()->selectedItems().empty()) {
+    const auto selection = this->guiApp()->selectionModel()->selectedItems();
+    if (selection.empty()) {
         appModule->emitError(Command::textIdTr("No item selected for export"));
         return;
     }
 
+    // The selection model belongs to the UI thread and can change during export.
+    const std::vector<ApplicationItem> items(selection.begin(), selection.end());
     QStringList listWriterFileFilter;
     for (IO::Format format : appModule->ioSystem()->writerFormats())
         listWriterFileFilter.append(fileFilter(format));
@@ -450,7 +459,7 @@ void CommandExportSelectedApplicationItems::execute()
     if (strFilepath.isEmpty())
         return;
 
-    lastSettings.openDir = filepathFrom(strFilepath);
+    lastSettings.openDir = filepathFrom(strFilepath).parent_path();
     // IMPORTANT
     //     Don't try to deduce format from the selected file filter. The native UI may change the
     //     input filters for some reason(add spaces, locale, ...)
@@ -463,7 +472,7 @@ void CommandExportSelectedApplicationItems::execute()
             appModule->ioSystem()->exportApplicationItems()
                 .targetFile(filepathFrom(strFilepath))
                 .targetFormat(format)
-                .withItems(this->guiApp()->selectionModel()->selectedItems())
+                .withItems(items)
                 .withParameters(appModule->findWriterParameters(format))
                 .withMessenger(appModule)
                 .withTaskProgress(progress)

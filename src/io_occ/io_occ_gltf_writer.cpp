@@ -145,6 +145,8 @@ bool OccGltfWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
     auto occProgress = makeOccHandle<OccProgressIndicator>(progress);
     const bool isBinary = m_params.format == Format::Binary;
     RWGltf_CafWriter writer(filepath.u8string().c_str(), isBinary);
+    writer.SetTransformationFormat(m_params.transformationFormat);
+    writer.SetForcedUVExport(m_params.forceExportUV);
     writer.ChangeCoordinateSystemConverter().SetInputCoordinateSystem(m_params.inputCoordinateSystem);
     writer.ChangeCoordinateSystemConverter().SetOutputCoordinateSystem(m_params.outputCoordinateSystem);
 #if OCC_VERSION_HEX >= 0x070600

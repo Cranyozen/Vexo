@@ -80,6 +80,7 @@ public:
     // Graphics
     PropertyEnum<View3dNavigationStyle> navigationStyle{ this, textId("navigationStyle") };
     PropertyEnumeration viewCubeCorner; // Enum: Aspect_TypeOfTriedronPosition
+    PropertyBool defaultPerspective{ this, textId("defaultPerspective") };
     PropertyBool defaultShowOriginTrihedron{ this, textId("defaultShowOriginTrihedron") };
     PropertyDouble instantZoomFactor{ this, textId("instantZoomFactor") };
     PropertyAngle turnViewAngleIncrement{ this, textId("turnViewAngleIncrement") };

@@ -19,6 +19,8 @@
 #include "../base/tkernel_utils.h"
 
 #include <BRep_Builder.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <Standard_Failure.hxx>
 #include <BRepTools.hxx>
 #include <RWStl.hxx>
 #include <StlAPI_Writer.hxx>
@@ -80,6 +82,7 @@ public:
     }
 
     PropertyEnum<OccStlWriter::Format> targetFormat{ this, OccStlWriterI18N::textId("targetFormat") };
+    Mesher mesher;
 };
 
 bool OccStlReader::readFile(const FilePath& filepath, TaskProgress* progress)
@@ -102,7 +105,7 @@ TDF_LabelSequence OccStlReader::transfer(DocumentPtr doc, TaskProgress* /*progre
     return CafUtils::makeLabelSequence({ entityLabel });
 }
 
-bool OccStlWriter::transfer(gsl::span<const ApplicationItem> appItems, TaskProgress* /*progress*/)
+bool OccStlWriter::transfer(gsl::span<const ApplicationItem> appItems, TaskProgress* progress)
 {
     m_shape = BRepUtils::makeEmptyCompound();
     System::visitUniqueItems(appItems, [=](const ApplicationItem& appItem) {
@@ -116,7 +119,30 @@ bool OccStlWriter::transfer(gsl::span<const ApplicationItem> appItems, TaskProgr
         }
     });
 
-    return !m_shape.IsNull();
+    if (!TopExp_Explorer(m_shape, TopAbs_FACE).More())
+        return false;
+
+    // Rebuild only the export copy. The live viewer still uses the original mesh.
+    if (m_mesher) {
+        bool hasGeometry = false;
+        BRepUtils::forEachSubFace(m_shape, [&](const TopoDS_Face& face) {
+            hasGeometry |= BRepUtils::isGeometric(face);
+        });
+        if (hasGeometry) {
+            try {
+                // Copy meshes too so mixed assemblies retain triangulation-only parts.
+                BRepBuilderAPI_Copy copy(m_shape, true, true);
+                m_shape = copy.Shape();
+                BRepTools::Clean(m_shape);
+                m_mesher(m_shape, progress);
+            }
+            catch (const Standard_Failure& error) {
+                this->messenger()->emitError(error.GetMessageString());
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 bool OccStlWriter::writeFile(const FilePath& filepath, [[maybe_unused]]TaskProgress* progress)
@@ -157,11 +183,19 @@ std::unique_ptr<PropertyGroup> OccStlWriter::createProperties(PropertyGroup* par
     return std::make_unique<Properties>(parentGroup);
 }
 
+void OccStlWriter::setMesher(PropertyGroup* properties, Mesher mesher)
+{
+    if (auto ptr = dynamic_cast<Properties*>(properties))
+        ptr->mesher = std::move(mesher);
+}
+
 void OccStlWriter::applyProperties(const PropertyGroup* params)
 {
     auto ptr = dynamic_cast<const Properties*>(params);
-    if (ptr)
+    if (ptr) {
         m_params.format = ptr->targetFormat;
+        m_mesher = ptr->mesher;
+    }
 }
 
 } // namespace Vexo::IO

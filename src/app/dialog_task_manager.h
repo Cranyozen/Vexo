@@ -7,6 +7,7 @@
 
 #include "../base/task_common.h"
 
+#include <QtCore/QTimer>
 #include <QtWidgets/QDialog>
 #include <unordered_map>
 
@@ -33,8 +34,7 @@ private:
     class Ui_DialogTaskManager* m_ui = nullptr;
     TaskManager* m_taskMgr = nullptr;
     std::unordered_map<TaskId, TaskWidget*> m_taskIdToWidget;
-    bool m_isRunning = false;
-    unsigned m_taskCount = 0;
+    QTimer m_visibilityTimer;
 };
 
 } // namespace Vexo

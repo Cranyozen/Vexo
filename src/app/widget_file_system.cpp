@@ -44,11 +44,40 @@ WidgetFileSystem::WidgetFileSystem(QWidget* parent)
 
 QFileInfo WidgetFileSystem::currentLocation() const
 {
-    return m_location;
+    return m_hasPendingFile ? m_pendingFile : m_location;
+}
+
+void WidgetFileSystem::setDocumentFile(const QFileInfo& file)
+{
+    // Avoid synchronous network directory reads while browsing other panels.
+    if (!isVisible()) {
+        m_pendingFile = file;
+        m_hasPendingFile = true;
+        return;
+    }
+    m_hasPendingFile = false;
+    if (file.filePath().isEmpty()) {
+        m_treeWidget->clear();
+        m_treeWidget->headerItem()->setText(0, {});
+    }
+    else {
+        if (m_location.filePath().isEmpty() || Internal::absolutePath(m_location) != file.absolutePath())
+            this->setCurrentFolder(file.absolutePath());
+        this->selectFileInCurrentFolder(file.fileName());
+    }
+    m_location = file;
+}
+
+void WidgetFileSystem::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    if (m_hasPendingFile)
+        this->setDocumentFile(m_pendingFile);
 }
 
 void WidgetFileSystem::setLocation(const QFileInfo& fiLoc)
 {
+    m_hasPendingFile = false;
     const QString pathCurrLocation = Internal::absolutePath(m_location);
     const QString pathLoc = Internal::absolutePath(fiLoc);
     if (pathCurrLocation == pathLoc && fiLoc.isFile()) {
@@ -119,9 +148,9 @@ void WidgetFileSystem::setCurrentFolder(const QDir& dir)
 
 void WidgetFileSystem::selectFileInCurrentFolder(const QString& fileName)
 {
+    m_treeWidget->clearSelection();
     for (int i = 0; i < m_treeWidget->topLevelItemCount(); ++i) {
         if (m_treeWidget->topLevelItem(i)->text(0) == fileName) {
-            m_treeWidget->clearSelection();
             m_treeWidget->topLevelItem(i)->setSelected(true);
             return;
         }
