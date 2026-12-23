@@ -302,6 +302,11 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
         ok = fnReadFile(taskData);
         if (ok) {
             fnTransfer(taskData);
+            if (args.singleFileTransferred && !taskData.seqTransferredEntity.IsEmpty())
+                args.singleFileTransferred(*taskData.reader);
+            // Release the STEP exchange graph before tessellating large assemblies.
+            if (taskData.fileFormat == Format_STEP)
+                taskData.reader.reset();
             fnPostProcess(taskData);
             fnAddModelTreeEntities(taskData);
         }

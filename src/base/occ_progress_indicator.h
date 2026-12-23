@@ -27,7 +27,6 @@ public:
 
 private:
     TaskProgress* m_progress = nullptr;
-    const char* m_lastStepName = nullptr;
     int m_lastProgress = -1;
 };
 

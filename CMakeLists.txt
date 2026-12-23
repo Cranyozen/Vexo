@@ -85,6 +85,7 @@ This simplifies running Vexo from eg Visual Studio IDE\
 endif()
 
 option(Vexo_BuildApp "Build Vexo GUI application" ON)
+option(Vexo_Benchmark "Enable single-file load and rotation benchmark in the GUI" OFF)
 option(Vexo_BuildConvCli "Build Vexo CLI converter" ON)
 
 if(MSVC)
@@ -629,6 +630,9 @@ if(Vexo_BuildApp)
         target_sources(vexo PRIVATE cmake/vexo-runtime.manifest)
     endif()
     target_compile_definitions(vexo PRIVATE ${Vexo_CompileDefinitions})
+    if(Vexo_Benchmark)
+        target_compile_definitions(vexo PRIVATE VEXO_BENCHMARK)
+    endif()
     target_compile_options(vexo PRIVATE ${Vexo_CompileOptions})
     target_link_libraries(vexo PRIVATE ${VexoApp_LinkLibraries})
     # Required by generated Qt UI files

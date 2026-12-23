@@ -20,7 +20,6 @@
 #include <TopoDS.hxx>
 #include <TopExp_Explorer.hxx>
 #include <array>
-#include <map>
 #include <numeric>
 #include <vector>
 
@@ -120,21 +119,46 @@ private:
         lines.clear();
         patches.clear();
         // Weld duplicate positions across normal and texture seams.
-        std::map<std::array<double, 3>, int> ids;
         std::vector<int> index(source->NbNodes() + 1);
         std::vector<gp_Pnt> points;
-        for (int i = 1; i <= source->NbNodes(); ++i) {
-            auto p = source->Node(i);
-            auto entry = ids.emplace(std::array<double,3>{p.X(), p.Y(), p.Z()}, int(points.size()));
-            if (entry.second)
-                points.push_back(p.Transformed(location.Transformation()));
-            index[i] = entry.first->second;
+        {
+            struct Node { std::array<double,3> pos; int id; };
+            std::vector<Node> nodes;
+            nodes.reserve(source->NbNodes());
+            for (int i = 1; i <= source->NbNodes(); ++i) {
+                const auto p = source->Node(i);
+                nodes.push_back({{p.X(),p.Y(),p.Z()},i});
+            }
+            std::sort(nodes.begin(), nodes.end(), [](const Node& a, const Node& b) {
+                return a.pos == b.pos ? a.id < b.id : a.pos < b.pos;
+            });
+            const Node* first = nullptr;
+            for (const auto& node : nodes) {
+                if (!first || node.pos != first->pos)
+                    first = &node;
+                index[node.id] = first->id;
+            }
+            // Keep the first occurrence order, including across normal seams.
+            points.reserve(nodes.size());
+            for (int i = 1; i <= source->NbNodes(); ++i) {
+                if (index[i] == i) {
+                    index[i] = int(points.size());
+                    points.push_back(source->Node(i).Transformed(location.Transformation()));
+                }
+                else
+                    index[i] = index[index[i]];
+            }
         }
-        struct Side { int face; bool sharp; };
-        std::map<std::pair<int,int>, Side> sides;
+        struct Side { int a, b, face; };
+        std::vector<Side> sides;
         std::vector<std::array<int,3>> triangles;
         std::vector<gp_Vec> normals;
         std::vector<int> parent;
+        const size_t count = source->NbTriangles();
+        sides.reserve(3 * count);
+        triangles.reserve(count);
+        normals.reserve(count);
+        parent.reserve(count);
         auto root = [&](int i) {
             while (parent[i] != i) {
                 parent[i] = parent[parent[i]];
@@ -156,21 +180,35 @@ private:
             parent.push_back(n);
             for (int k = 0; k < 3; ++k) {
                 auto key = std::minmax(triangles[n][k], triangles[n][(k+1)%3]);
-                auto entry = sides.emplace(key, Side{n,true});
-                if (entry.second)
-                    continue;
-                auto& side = entry.first->second;
-                double dot = normal.Dot(normals[side.face]);
-                side.sharp = dot < 0.965926; // boundary or crease over 15 degrees
-                if (dot > 0.9999985)
-                    parent[root(n)] = root(side.face);
+                sides.push_back({key.first, key.second, n});
             }
         }
         std::vector<bool> used(points.size());
-        for (const auto& [edge, side] : sides) {
-            if (!side.sharp)
+        std::sort(sides.begin(), sides.end(), [](Side x, Side y) {
+            if (x.a != y.a) return x.a < y.a;
+            if (x.b != y.b) return x.b < y.b;
+            return x.face < y.face;
+        });
+        // Replay unions in triangle order so patch order stays deterministic.
+        std::vector<std::array<int,3>> adjacent(triangles.size(), {-1,-1,-1});
+        for (size_t i = 0; i < sides.size();) {
+            const auto [a,b,face] = sides[i++];
+            bool sharp = true;
+            while (i < sides.size() && sides[i].a == a && sides[i].b == b) {
+                const int n = sides[i++].face;
+                const double dot = normals[n].Dot(normals[face]);
+                sharp = dot < 0.965926;
+                if (dot > 0.9999985) {
+                    const auto& tri = triangles[n];
+                    for (int k = 0; k < 3; ++k) {
+                        const auto key = std::minmax(tri[k], tri[(k+1)%3]);
+                        if (key.first == a && key.second == b)
+                            adjacent[n][k] = face;
+                    }
+                }
+            }
+            if (!sharp)
                 continue;
-            const auto [a,b] = edge;
             if (points[a].Distance(points[b]) <= Precision::Confusion())
                 continue;
             lines.emplace_back(points[a], points[b]);
@@ -180,22 +218,44 @@ private:
             if (used[i])
                 corners.push_back(points[i]);
 
-        std::map<int,std::vector<int>> groups;
+        sides = std::vector<Side>();
+        normals = std::vector<gp_Vec>();
         for (int i = 0; i < int(triangles.size()); ++i)
-            groups[root(i)].push_back(i);
-        for (const auto& group : groups) {
-            std::map<int,int> nodes;
-            for (int i : group.second)
-                for (int v : triangles[i])
-                    nodes.emplace(v, int(nodes.size()) + 1);
-            Handle(Poly_Triangulation) patch = new Poly_Triangulation(int(nodes.size()), int(group.second.size()), false);
-            for (auto [v,j] : nodes)
-                MeshUtils::setNode(patch, j, points[v]);
-            int j = 0;
-            for (int i : group.second) {
-                auto [a,b,c] = triangles[i];
-                MeshUtils::setTriangle(patch, ++j, Poly_Triangle(nodes.at(a), nodes.at(b), nodes.at(c)));
+            for (int other : adjacent[i])
+                if (other >= 0)
+                    parent[root(i)] = root(other);
+        adjacent = std::vector<std::array<int,3>>();
+        std::vector<int> heads(triangles.size(), -1), next(triangles.size());
+        for (int i = int(triangles.size())-1; i >= 0; --i) {
+            int& head = heads[root(i)];
+            next[i] = head;
+            head = i;
+        }
+        index.assign(points.size(), 0);
+        std::vector<int> nodes;
+        for (int head : heads) {
+            if (head < 0) continue;
+            nodes.clear();
+            int size = 0;
+            for (int i = head; i >= 0; i = next[i]) {
+                ++size;
+                for (int v : triangles[i]) {
+                    if (!index[v]) {
+                        nodes.push_back(v);
+                        index[v] = int(nodes.size());
+                    }
+                }
             }
+            Handle(Poly_Triangulation) patch = new Poly_Triangulation(int(nodes.size()), size, false);
+            for (int v : nodes)
+                MeshUtils::setNode(patch, index[v], points[v]);
+            int j = 0;
+            for (int i = head; i >= 0; i = next[i]) {
+                auto [a,b,c] = triangles[i];
+                MeshUtils::setTriangle(patch, ++j, Poly_Triangle(index[a], index[b], index[c]));
+            }
+            for (int v : nodes)
+                index[v] = 0;
             patches.push_back(patch);
         }
     }

@@ -4,6 +4,14 @@
 ****************************************************************************/
 
 #include "commands_file.h"
+#include "step_cache.h"
+#ifdef VEXO_BENCHMARK
+#include "../gui/v3d_view_controller.h"
+#include <QTimer>
+#include <QFile>
+#include <Aspect_Window.hxx>
+#include <Graphic3d_CView.hxx>
+#endif
 #include <QApplication>
 #include "../base/application.h"
 #include "../base/io_system.h"
@@ -197,19 +205,74 @@ void FileCommandTools::openDocumentsFromList(IAppContext* context, gsl::span<con
             const TaskId taskId = context->taskMgr()->newTask([=](TaskProgress* progress) {
                 QElapsedTimer chrono;
                 chrono.start();
-                const bool okImport =
+                const auto doc = app->findDocumentByIdentifier(newDocId);
+                StepCache cache(fp, appModule);
+                const bool hit = cache.restore(doc, app);
+                bool standalone = false;
+                const bool okImport = hit ||
                     appModule->ioSystem()->importInDocument()
-                        .targetDocument(app->findDocumentByIdentifier(newDocId))
+                        .afterSingleTransfer([&](const IO::Reader& reader) {
+                            const auto step = dynamic_cast<const IO::OccStepReader*>(&reader);
+                            standalone = step && !step->hasExternalFiles();
+#ifdef VEXO_BENCHMARK
+                            if (qEnvironmentVariableIsSet("VEXO_BENCH_LOG")) {
+                                QFile f(qEnvironmentVariable("VEXO_BENCH_LOG"));
+                                if (f.open(QIODevice::Append))
+                                    f.write(fmt::format("transfer={} standalone={}\n", chrono.elapsed(), standalone).c_str());
+                            }
+#endif
+                        })
+                        .targetDocument(doc)
                         .withFilepath(fp)
                         .withParametersProvider(appModule)
-                        .withEntityPostProcess([appModule](TDF_Label labelEntity, TaskProgress* progress) {
+                        .withEntityPostProcess([&](TDF_Label labelEntity, TaskProgress* progress) {
                             appModule->computeBRepMesh(labelEntity, progress);
+                            if (standalone && !TaskProgress::isAbortRequested(progress))
+                                cache.save(doc);
                         })
                         .withEntityPostProcessRequiredIf(&IO::formatProvidesBRep)
                         .withEntityPostProcessInfoProgress(20, Command::textIdTr("Mesh BRep shapes"))
                         .withMessenger(appModule)
                         .withTaskProgress(progress)
                     .execute();
+#ifdef VEXO_BENCHMARK
+                if (qEnvironmentVariableIsSet("VEXO_BENCH_LOG")) {
+                    const auto ms = chrono.elapsed();
+                    QTimer::singleShot(0, qApp, [=] {
+                        QFile log(qEnvironmentVariable("VEXO_BENCH_LOG"));
+                        log.open(QIODevice::Append);
+                        log.write(hit ? "hit\n" : "miss\n");
+                        if (!okImport) std::_Exit(3);
+                        auto view = context->guiApp()->findGuiDocument(app->findDocumentByIdentifier(newDocId))->v3dView();
+                        int w,h;
+                        view->Window()->Size(w,h);
+                        view->FitAll();
+                        view->Redraw();
+                        log.write(fmt::format("import={} ready={} width={} height={} msaa={} objects={}\n",
+                            ms, chrono.elapsed(), w,h,view->RenderingParams().NbMsaaSamples,
+                            view->View()->NumberOfDisplayedStructures()).c_str());
+                        log.flush();
+                        struct Controller : V3dViewController {
+                            std::unique_ptr<IRubberBand> createRubberBand() override { return {}; }
+                            using V3dViewController::V3dViewController;
+                            using V3dViewController::rotation;
+                            using V3dViewController::stopDynamicAction;
+                        } ctl(view);
+                        ctl.rotation({w/2,h/2});
+                        for (int i=1;i<=33;++i) {
+                            QElapsedTimer timer;
+                            timer.start();
+                            ctl.rotation({w/2+i*5,h/2+i*2});
+                            log.write(fmt::format("{}\n",timer.nsecsElapsed()/1e6).c_str());
+                            log.flush();
+                        }
+                        ctl.stopDynamicAction();
+                        log.write(fmt::format("restored={}\n", view->RenderingParams().NbMsaaSamples).c_str());
+                        log.flush();
+                        std::_Exit(0);
+                    });
+                }
+#endif
                 if (okImport)
                     appModule->emitInfo(fmt::format(Command::textIdTr("Import time: {}ms"), chrono.elapsed()));
             });

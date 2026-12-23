@@ -4,6 +4,7 @@
 ****************************************************************************/
 
 #include "measure_tool_brep.h"
+#include "sampled_distance.h"
 
 #include "../base/brep_utils.h"
 #include "../base/geom_utils.h"
@@ -425,6 +426,7 @@ double MeasureToolBRep::sampledMaxDistance(const GraphicsOwnerPtr& first, const 
             auto mesh = BRep_Tool::Triangulation(TopoDS::Face(shape), loc);
             if (mesh && mesh->NbNodes()) {
                 const int stride = (mesh->NbNodes() + 2047) / 2048;
+                points.reserve((mesh->NbNodes() + stride - 1) / stride);
                 for (int i = 1; i <= mesh->NbNodes(); i += stride)
                     points.push_back(mesh->Node(i).Transformed(loc.Transformation()));
                 return points;
@@ -447,13 +449,7 @@ double MeasureToolBRep::sampledMaxDistance(const GraphicsOwnerPtr& first, const 
     };
     const auto a = samples(getShape(first));
     const auto b = samples(getShape(second));
-    if (a.empty() || b.empty())
-        return -1.;
-    double best = 0.;
-    for (size_t i = 0; i < a.size(); i += (a.size() + 2047) / 2048)
-        for (size_t j = 0; j < b.size(); j += (b.size() + 2047) / 2048)
-            best = std::max(best, a[i].SquareDistance(b[j]));
-    return std::sqrt(best);
+    return sampledPointMaxDistance(a, b);
 }
 MeasureDistance MeasureToolBRep::minDistance(const GraphicsOwnerPtr& owner1, const GraphicsOwnerPtr& owner2) const
 {

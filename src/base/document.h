@@ -86,6 +86,7 @@ private:
     ~Document();
 
     friend class Application;
+    friend class StepCache;
     class FormatBinaryRetrievalDriver;
     class FormatXmlRetrievalDriver;
 

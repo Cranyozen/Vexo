@@ -134,6 +134,8 @@ static CommandLineArguments processCommandLine()
         Main::tr("Show detailed system information and quit")
     );
     cmdParser.addOption(cmdSysInfo);
+    const QCommandLineOption fastStep("fast-step", Main::tr("Open STEP without colors or layers for faster inspection"));
+    cmdParser.addOption(fastStep);
 
     cmdParser.addPositionalArgument(
         Main::tr("files"),
@@ -142,6 +144,8 @@ static CommandLineArguments processCommandLine()
     );
 
     cmdParser.process(QCoreApplication::arguments());
+    if (cmdParser.isSet(fastStep))
+        qputenv("VEXO_FAST_STEP", "1");
 
     // Retrieve arguments
     args.themeName = "dark";
@@ -251,7 +255,11 @@ static void initGui(GuiApplication* guiApp)
 #if OCC_VERSION_HEX >= 0x070600
     const auto& propForceOpenGlFallbackWidget = AppModule::get()->properties()->forceOpenGlFallbackWidget;
     AppModule::get()->settings()->loadProperty(&propForceOpenGlFallbackWidget);
-    const bool hasQGuiApplication = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
+    bool hasQGuiApplication = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
+#ifdef VEXO_BENCHMARK
+    if (qEnvironmentVariableIsSet("VEXO_BENCH_LOG"))
+        hasQGuiApplication = false;
+#endif
     if (!propForceOpenGlFallbackWidget && hasQGuiApplication) { // QOpenGL requires QGuiApplication
         const QString strGlVersion = QString::fromStdString(queryGlVersionString());
         const QVersionNumber glVersion = QVersionNumber::fromString(strGlVersion);
@@ -420,6 +428,9 @@ static int runApp(QCoreApplication* qtApp)
         appModule->properties()->appUiState.setValue(state);
     });
 
+#ifdef VEXO_BENCHMARK
+    if (qEnvironmentVariableIsSet("VEXO_BENCH_LOG")) mainWindow.resize(1280,800);
+#endif
     mainWindow.show();
     if (!args.listFilepathToOpen.empty()) {
         QTimer::singleShot(0, qtApp, [&]{ mainWindow.openDocumentsFromList(args.listFilepathToOpen); });
