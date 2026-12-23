@@ -27,6 +27,9 @@ private slots:
     void QStringUtils_text_test_data();
 
     void RecentFiles_test();
+    void thumbnailCache();
+    void invalidPreview_data();
+    void invalidPreview();
     void RecentFiles_QPixmap_test();
 
     void AppUiState_test();

@@ -15,6 +15,9 @@ namespace IO { class System; }
 class TestIO : public QObject {
     Q_OBJECT
 private slots:
+    void importModel_data();
+    void importModel();
+    void failedImportPreservesModel();
     void IO_Reload_bugGitHub332_test();
 
     void IO_probeFormat_test();

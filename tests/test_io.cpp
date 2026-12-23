@@ -28,6 +28,39 @@ Q_DECLARE_METATYPE(Vexo::IO::Format)
 
 namespace Vexo {
 
+void TestIO::importModel_data()
+{
+    QTest::addColumn<QString>("filename");
+    for (const char* name : { "cube.step", "cube.iges", "cube.brep", "cube.stla", "cube.stlb", "cube.obj" })
+        QTest::newRow(name) << QString::fromLatin1(name);
+}
+
+void TestIO::importModel()
+{
+    QFETCH(QString, filename);
+    const FilePath path = FilePath("tests/inputs") / filename.toStdString();
+    auto app = makeOccHandle<Application>();
+    auto doc = app->newDocument();
+    QVERIFY(m_ioSystem->importInDocument().targetDocument(doc).withFilepath(path).execute());
+    QVERIFY(doc->entityCount() > 0);
+    QVERIFY(!doc->firstEntityNodeLabel().IsNull());
+}
+
+void TestIO::failedImportPreservesModel()
+{
+    auto app = makeOccHandle<Application>();
+    auto doc = app->newDocument();
+    const FilePath valid = "tests/inputs/cube.step";
+    const FilePath missing = "tests/inputs/nonexistent-model.step";
+    QVERIFY(m_ioSystem->importInDocument().targetDocument(doc).withFilepath(valid).execute());
+    const auto count = doc->entityCount();
+    QVERIFY(count > 0);
+    const auto original = doc->firstEntityNodeLabel();
+    QVERIFY(!m_ioSystem->importInDocument().targetDocument(doc).withFilepath(missing).execute());
+    QCOMPARE(doc->entityCount(), count);
+    QCOMPARE(doc->firstEntityNodeLabel(), original);
+}
+
 void TestIO::IO_Reload_bugGitHub332_test()
 {
     auto app = makeOccHandle<Application>();

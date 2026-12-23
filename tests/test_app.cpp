@@ -25,6 +25,7 @@
 #include <QtCore/QDataStream>
 #include <QtCore/QFile>
 #include <QtCore/QTemporaryFile>
+#include <QtCore/QTemporaryDir>
 #include <QtCore/QVariant>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
@@ -219,6 +220,68 @@ void TestApp::QStringUtils_text_test_data()
     QTest::newRow("c_pnt0.55,4.8977,15.1445")
             << QStringUtils::text(gp_Pnt(0.55, 4.8977, 15.1445), opts_c_si_2)
             << QStringLiteral("(0.55mm 4.9mm 15.14mm)");
+}
+
+void TestApp::thumbnailCache()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = dir.filePath(QStringLiteral("model preview.png"));
+    QImage image(Thumbnail::renderSize(), QImage::Format_ARGB32);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.fillRect(100, 100, 80, 60, Qt::blue);
+    painter.end();
+    QVERIFY(image.save(path));
+
+    Thumbnail thumbnail;
+    QVERIFY(!thumbnail.isCurrent());
+    QVERIFY(thumbnail.loadRendered(path));
+    QVERIFY(thumbnail.isCurrent());
+    const auto cached = QImage::fromData(thumbnail.imageData);
+    QCOMPARE(cached.pixel(110, 110), qRgb(0, 0, 255));
+    QCOMPARE(qAlpha(cached.pixel(0, 0)), 0);
+
+    const auto previous = thumbnail.imageData;
+    image.fill(Qt::black);
+    QVERIFY(image.save(path));
+    QVERIFY(!thumbnail.loadRendered(path));
+    QCOMPARE(thumbnail.imageData, previous);
+}
+
+void TestApp::invalidPreview_data()
+{
+    QTest::addColumn<QString>("kind");
+    for (const char* kind : { "missing", "corrupt", "transparent", "blank", "wrong-size", "noise" })
+        QTest::newRow(kind) << QString::fromLatin1(kind);
+}
+
+void TestApp::invalidPreview()
+{
+    QFETCH(QString, kind);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = dir.filePath(QStringLiteral("preview.png"));
+    if (kind == "corrupt") {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write("invalid PNG") > 0);
+    }
+    else if (kind != "missing") {
+        const bool small = kind == "wrong-size";
+        QImage image(small ? QSize(64, 64) : Thumbnail::renderSize(), QImage::Format_ARGB32);
+        image.fill(kind == "transparent" ? Qt::transparent : Qt::black);
+        if (small || kind == "noise") {
+            QPainter painter(&image);
+            painter.fillRect(5, 5, small ? 20 : 1, 1, Qt::white);
+        }
+        QVERIFY(image.save(path));
+    }
+
+    Thumbnail thumbnail;
+    QVERIFY(!thumbnail.loadRendered(path));
+    QVERIFY(thumbnail.imageData.isEmpty());
+    QVERIFY(!thumbnail.isCurrent());
 }
 
 void TestApp::RecentFiles_test()
