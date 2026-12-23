@@ -33,10 +33,11 @@ public:
     virtual const Parameters& constParameters() const = 0;
 
 protected:
-    explicit OccBaseMeshReader(RWMesh_CafReader& reader);
+    explicit OccBaseMeshReader(RWMesh_CafReader& reader, bool recoverNames = false);
     virtual void applyParameters();
 
 private:
+    bool m_recoverNames;
     FilePath m_filepath;
     RWMesh_CafReader& m_reader;
 };

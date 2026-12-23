@@ -5,6 +5,7 @@
 
 #include "io_occ_iges.h"
 #include "io_occ_caf.h"
+#include "io_occ_text_names.h"
 #include "../base/messenger.h"
 #include "../base/occ_static_variables_rollback.h"
 #include "../base/property_builtins.h"
@@ -112,6 +113,7 @@ bool OccIgesReader::readFile(const FilePath& filepath, TaskProgress* progress)
     VexoIO_CafGlobalScopedLock(cafLock);
     OccStaticVariablesRollback rollback;
     this->changeStaticVariables(&rollback);
+    m_filepath = filepath;
     return Private::cafReadFile(*m_reader, filepath, progress);
 }
 
@@ -120,7 +122,9 @@ TDF_LabelSequence OccIgesReader::transfer(DocumentPtr doc, TaskProgress* progres
     VexoIO_CafGlobalScopedLock(cafLock);
     OccStaticVariablesRollback rollback;
     this->changeStaticVariables(&rollback);
-    return Private::cafTransfer(*m_reader, doc, progress);
+    auto labels = Private::cafTransfer(*m_reader, doc, progress);
+    Private::recoverTextNames(labels, m_filepath);
+    return labels;
 }
 
 std::unique_ptr<PropertyGroup> OccIgesReader::createProperties(PropertyGroup* parentGroup)

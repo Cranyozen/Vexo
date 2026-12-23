@@ -4,6 +4,7 @@
 ****************************************************************************/
 
 #include "io_assimp_reader.h"
+#include "../base/text_name.h"
 #include "../base/brep_utils.h"
 #include "../base/caf_utils.h"
 #include "../base/cpp_utils.h"
@@ -501,7 +502,7 @@ TDF_LabelSequence AssimpReader::transfer(DocumentPtr doc, TaskProgress* progress
     int imesh = 0;
     const TopoDS_Shape shapeEntity = BRepUtils::makeEmptyCompound();
     const TDF_Label labelEntity = doc->xcaf().shapeTool()->AddShape(shapeEntity, true/*makeAssembly*/);
-    TDataStd_Name::Set(labelEntity, to_OccExtString(m_scene->mRootNode->mName.C_Str()));
+    TDataStd_Name::Set(labelEntity, to_OccExtString(decodeTextName(m_scene->mRootNode->mName.C_Str())));
     this->transferSceneNode(m_scene->mRootNode, doc, labelEntity, [&](const aiMesh*) {
         progress->setValue(MathUtils::toPercent(++imesh, 0, meshCount));
     });
@@ -599,7 +600,7 @@ OccHandle<XCAFDoc_VisMaterial> AssimpReader::createOccVisMaterial(
     {
         aiString matName;
         material->Get(AI_MATKEY_NAME, matName);
-        std::string_view vMatName{ matName.C_Str(), matName.length };
+        const auto vMatName = decodeTextName(matName.C_Str());
         mat->SetRawName(string_conv<OccHandle<TCollection_HAsciiString>>(vMatName));
     }
 
@@ -780,7 +781,7 @@ void AssimpReader::transferSceneNode(
     if (!node)
         return;
 
-    const std::string nodeName = node->mName.C_Str();
+    const std::string nodeName = decodeTextName(node->mName.C_Str());
 
     const aiNodeData nodeData = Cpp::findValue(node, m_mapNodeData);
     aiVector3D nodeScale;
@@ -831,7 +832,7 @@ void AssimpReader::transferSceneNode(
         if (node->mNumMeshes > 1) {
             shapeName += "_";
             if (mesh->mName.length > 0)
-                shapeName += mesh->mName.C_Str();
+                shapeName += decodeTextName(mesh->mName.C_Str());
             else
                 shapeName += "mesh" + std::to_string(imesh);
         }

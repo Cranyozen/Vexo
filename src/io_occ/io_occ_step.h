@@ -79,6 +79,7 @@ public:
         ISO_8859_8, // Hebrew
         ISO_8859_9, // Turkish
 #endif
+        Auto
     };
 
     struct Parameters {
@@ -87,7 +88,7 @@ public:
         ShapeRepresentation preferredShapeRepresentation = ShapeRepresentation::All;
         bool readShapeAspect = true;
         bool readSubShapesNames = false;
-        Encoding encoding = Encoding::UTF8;
+        Encoding encoding = Encoding::Auto;
     };
     Parameters& parameters() { return m_params; }
     const Parameters& constParameters() const { return m_params; }
@@ -102,6 +103,7 @@ private:
     STEPCAFControl_Reader* m_reader = nullptr;
     std::aligned_storage_t<sizeof(STEPCAFControl_Reader)> m_readerStorage;
     Parameters m_params;
+    Encoding m_detectedEncoding = Encoding::UTF8;
 };
 
 // Opencascade-based writer for STEP file format

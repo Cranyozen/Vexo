@@ -1279,9 +1279,6 @@ void DxfParser::resolveEncoding(DxfVersion version)
         std::transform(m_codePage.cbegin(), m_codePage.cend(), m_codePage.begin(), [](char c) {
             return std::toupper(c, std::locale::classic());
         });
-        // ANSI_1252 by default if $DWGCODEPAGE is not set
-        if (m_codePage.empty())
-            m_codePage = "ANSI_1252";
     }
 }
 

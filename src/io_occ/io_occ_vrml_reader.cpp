@@ -8,7 +8,7 @@
 namespace Vexo::IO {
 
 OccVrmlReader::OccVrmlReader()
-    : OccBaseMeshReader(m_reader)
+    : OccBaseMeshReader(m_reader, true /*recoverNames*/)
 {
     // Fixes weird "mirroring" of the loaded model
     m_reader.SetFileLengthUnit(1.);

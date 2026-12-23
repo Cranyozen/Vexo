@@ -13,6 +13,7 @@
 #include "../base/property_enumeration.h"
 #include "../base/string_conv.h"
 #include "../base/task_progress.h"
+#include "../base/text_encoding.h"
 #include "../base/tkernel_utils.h"
 #include "../base/enumeration_fromenum.h"
 
@@ -21,6 +22,7 @@
 #include <Interface_Version.hxx>
 #include <STEPCAFControl_Controller.hxx>
 #include <fmt/format.h>
+#include <fstream>
 #include <stdexcept>
 
 namespace Vexo::IO {
@@ -97,7 +99,9 @@ public:
             textIdTr("Translate all representations(if more than one, put in compound)")
         );
 
+        this->encoding.setValue(Encoding::Auto);
         this->encoding.setDescriptions({
+            { Encoding::Auto, textIdTr("Detect UTF-8 or simplified Chinese encoding, falling back to ANSI") },
             { Encoding::Shift_JIS, textIdTr("Shift Japanese Industrial Standards") },
             { Encoding::EUC, textIdTr("EUC(Extended Unix Code), multi-byte encoding primarily "
               "for Japanese, Korean, and simplified Chinese") },
@@ -144,6 +148,15 @@ OccStepReader::~OccStepReader()
 
 bool OccStepReader::readFile(const FilePath& filepath, TaskProgress* progress)
 {
+    if (m_params.encoding == Encoding::Auto) {
+        std::ifstream input(filepath, std::ios::binary);
+        switch (detectTextEncoding(input)) {
+        case TextEncoding::Utf8: m_detectedEncoding = Encoding::UTF8; break;
+        case TextEncoding::Gb: m_detectedEncoding = Encoding::GB; break;
+        case TextEncoding::Ansi: m_detectedEncoding = Encoding::ANSI; break;
+        }
+    }
+
     VexoIO_CafGlobalScopedLock(cafLock);
     OccStaticVariablesRollback rollback;
     this->changeStaticVariables(&rollback);
@@ -180,6 +193,7 @@ void OccStepReader::changeStaticVariables(OccStaticVariablesRollback* rollback) 
 {
     auto fnOccEncoding = [](Encoding code) {
         switch (code) {
+        case Encoding::Auto: break;
         case Encoding::Shift_JIS: return "SJIS";
         case Encoding::EUC: return "EUC";
         case Encoding::ANSI: return "ANSI";
@@ -223,7 +237,8 @@ void OccStepReader::changeStaticVariables(OccStaticVariablesRollback* rollback) 
     rollback->change("read.step.shape.repr", int(m_params.preferredShapeRepresentation));
     rollback->change("read.step.shape.aspect", int(m_params.readShapeAspect ? 1 : 0));
     rollback->change("read.stepcaf.subshapes.name", int(m_params.readSubShapesNames ? 1 : 0));
-    rollback->change(strKeyReadStepCodePage, fnOccEncoding(m_params.encoding));
+    const auto encoding = m_params.encoding == Encoding::Auto ? m_detectedEncoding : m_params.encoding;
+    rollback->change(strKeyReadStepCodePage, fnOccEncoding(encoding));
 }
 
 class OccStepWriter::Properties : public PropertyGroup {

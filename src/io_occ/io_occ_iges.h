@@ -61,6 +61,7 @@ private:
     IGESCAFControl_Reader* m_reader = nullptr;
     std::aligned_storage_t<sizeof(IGESCAFControl_Reader)> m_readerStorage;
     Parameters m_params;
+    FilePath m_filepath;
 };
 
 // Opencascade-based writer for IGES file format

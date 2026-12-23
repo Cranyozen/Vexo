@@ -29,7 +29,7 @@ public:
 };
 
 OccObjReader::OccObjReader()
-    : OccBaseMeshReader(m_reader)
+    : OccBaseMeshReader(m_reader, true /*recoverNames*/)
 {
 }
 
