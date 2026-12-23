@@ -80,8 +80,9 @@ void DialogTaskManager::TaskWidget::createUnboundedProgressTimer()
         QObject::connect(
                     m_unboundedProgressTimer, &QTimer::timeout,
                     this, &TaskWidget::onUnboundedProgressTimeout);
-        m_unboundedProgressTimer->start(500);
     }
+    if (!m_unboundedProgressTimer->isActive())
+        m_unboundedProgressTimer->start(500);
 }
 
 void DialogTaskManager::TaskWidget::stopUnboundedProgressTimer()
@@ -113,6 +114,13 @@ DialogTaskManager::DialogTaskManager(TaskManager* taskMgr, QWidget* parent)
     m_ui->setupUi(this);
     this->setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
     this->setWindowModality(Qt::WindowModal);
+    m_visibilityTimer.setSingleShot(true);
+    connect(&m_visibilityTimer, &QTimer::timeout, this, [this] {
+        if (m_taskIdToWidget.empty())
+            this->accept();
+        else
+            this->show();
+    });
 
     taskMgr->signalStarted.connectSlot(&DialogTaskManager::onTaskStarted, this);
     taskMgr->signalEnded.connectSlot(&DialogTaskManager::onTaskEnded, this);
@@ -127,8 +135,14 @@ DialogTaskManager::~DialogTaskManager()
 
 void DialogTaskManager::onTaskStarted(TaskId taskId)
 {
-    if (!m_isRunning)
-        this->show();
+    if (this->taskWidget(taskId))
+        return;
+
+    if (m_taskIdToWidget.empty()) {
+        m_visibilityTimer.stop();
+        if (!this->isVisible())
+            m_visibilityTimer.start(250);
+    }
 
     auto widget = new TaskWidget(m_ui->scrollAreaContents);
     widget->m_interruptBtn->setProperty(TaskWidget::TaskIdProp, quint64(taskId));
@@ -138,26 +152,24 @@ void DialogTaskManager::onTaskStarted(TaskId taskId)
     );
     m_ui->contentsLayout->insertWidget(0, widget);
     m_taskIdToWidget.insert({ taskId, widget });
-    ++m_taskCount;
     this->onTaskProgressStep(taskId, {});
 }
 
 void DialogTaskManager::onTaskEnded(TaskId taskId)
 {
     TaskWidget* widget = this->taskWidget(taskId);
-    if (widget) {
-        if (widget->hasUnboundedProgressTimer())
-            widget->stopUnboundedProgressTimer();
+    if (!widget)
+        return;
 
-        m_ui->contentsLayout->removeWidget(widget);
-        delete widget;
-        m_taskIdToWidget.erase(taskId);
-    }
+    m_ui->contentsLayout->removeWidget(widget);
+    m_taskIdToWidget.erase(taskId);
+    delete widget;
 
-    --m_taskCount;
-    if (m_taskCount == 0) {
-        m_isRunning = false;
-        this->accept();
+    if (m_taskIdToWidget.empty()) {
+        m_visibilityTimer.stop();
+        // Let the window manager finish mapping the dialog before closing it.
+        if (this->isVisible())
+            m_visibilityTimer.start(150);
     }
 }
 
@@ -166,6 +178,8 @@ void DialogTaskManager::onTaskProgress(TaskId taskId, double percent)
     TaskWidget* widget = this->taskWidget(taskId);
     if (widget) {
         if (percent >= 0.) {
+            widget->stopUnboundedProgressTimer();
+            widget->m_progress->setTextVisible(true);
             widget->m_progress->setValue(MathUtils::intRound(percent));
         }
         else {
