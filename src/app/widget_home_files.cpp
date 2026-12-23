@@ -33,83 +33,11 @@
 #include <QSettings>
 #include <QTimer>
 #include <QScrollBar>
-#include <QApplication>
-#include <QElapsedTimer>
-#include <cmath>
 
 namespace Vexo {
 
 namespace {
 
-// Keep the scroll target across wheel ticks so frequent input never restarts
-// an easing curve. Native trackpad events already include their own inertia.
-class HomeGridView final : public GridHelper::View {
-public:
-    explicit HomeGridView(QWidget* parent) : GridHelper::View(parent)
-    {
-        m_frame.setTimerType(Qt::PreciseTimer);
-        m_frame.setInterval(8);
-        auto bar = verticalScrollBar();
-        connect(bar, &QScrollBar::actionTriggered, this, [this] { stopScroll(); });
-        connect(bar, &QScrollBar::sliderPressed, this, [this] { stopScroll(); });
-        connect(bar, &QScrollBar::rangeChanged, this, [this] { stopScroll(); });
-        connect(&m_frame, &QTimer::timeout, this, [this, bar] {
-            const double elapsed = m_clock.restart();
-            m_position += (m_target - m_position) * (1. - std::exp(-elapsed / 42.));
-            if (std::abs(m_target - m_position) < 0.5) {
-                m_frame.stop();
-                m_position = m_target;
-            }
-            bar->setValue(qRound(m_position));
-        });
-    }
-
-    void stopScroll() { m_frame.stop(); }
-
-protected:
-    void hideEvent(QHideEvent* event) override
-    {
-        stopScroll();
-        GridHelper::View::hideEvent(event);
-    }
-
-    void wheelEvent(QWheelEvent* event) override
-    {
-        auto bar = verticalScrollBar();
-        if (bar->maximum() == bar->minimum() || !event->pixelDelta().isNull()
-                || !event->angleDelta().y() || event->modifiers() & Qt::ShiftModifier) {
-            stopScroll();
-            if (event->pixelDelta().y()) {
-                QToolTip::hideText();
-                bar->setValue(bar->value() - event->pixelDelta().y());
-                event->accept();
-                return;
-            }
-            return GridHelper::View::wheelEvent(event);
-        }
-
-        QToolTip::hideText();
-        const double step = qMin(double(bar->pageStep()),
-                                 1.5 * fontMetrics().lineSpacing() * QApplication::wheelScrollLines());
-        const double delta = -event->angleDelta().y() * step / 120.;
-        if (!m_frame.isActive())
-            m_position = m_target = bar->value();
-        if ((m_target - m_position) * delta < 0.)
-            m_target = m_position;
-        m_target = qBound(double(bar->minimum()), m_target + delta, double(bar->maximum()));
-        if (!m_frame.isActive() && m_target != m_position) {
-            m_clock.start();
-            m_frame.start();
-        }
-        event->accept();
-    }
-
-private:
-    QTimer m_frame;
-    QElapsedTimer m_clock;
-    double m_position = 0.;
-    double m_target = 0.;
-};
 struct HomeFileItem : public ListHelper::ModelItem {
     enum class Type { None, New, Open, RecentFile };
     Type type = Type::None;
@@ -339,7 +267,7 @@ WidgetHomeFiles::WidgetHomeFiles(QWidget* parent)
     auto model = new HomeFilesModel(this);
     m_gridModel.setSourceModel(model);
 
-    m_gridView = new HomeGridView(this);
+    m_gridView = new GridHelper::View(this);
     m_gridView->setModel(&m_gridModel);
     m_gridView->setShowGrid(false);
     m_gridView->setObjectName("recentModels");
@@ -457,7 +385,6 @@ bool WidgetHomeFiles::eventFilter(QObject* obj,QEvent* ev)
         if (ev->type()==QEvent::Wheel) {
             auto wheel = static_cast<QWheelEvent*>(ev);
             if (wheel->modifiers() & Qt::ControlModifier) {
-                static_cast<HomeGridView*>(m_gridView)->stopScroll();
                 m_wheel += wheel->angleDelta().y();
                 const int steps = m_wheel / 120;
                 m_wheel %= 120;

@@ -15,6 +15,7 @@
 namespace Vexo {
 
 class Ui_DialogOptions;
+class FileAssociations;
 
 // Provides a dialog to edit Settings(options) and exchange with INI file
 class DialogOptions : public QDialog {
@@ -27,6 +28,7 @@ public:
     void setPropertyEditorFactory(std::unique_ptr<IPropertyEditorFactory> editorFactory);
 
 private:
+    FileAssociations* m_associations = nullptr;
     QWidget* createEditor(Property* property, QWidget* parentWidget) const;
     void syncEditor(QWidget* editor);
 

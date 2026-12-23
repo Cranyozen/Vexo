@@ -50,6 +50,11 @@
 #include <QtGui/QOpenGLFunctions>
 #include <QtGui/QPixmap>
 #include <QtWidgets/QApplication>
+#include "smooth_scroll.h"
+#ifdef Q_OS_MACOS
+#include <QFileOpenEvent>
+#include <QPointer>
+#endif
 #include <QIcon>
 #include <QtWidgets/QDialog>
 #include <QtCore/QEvent>
@@ -274,6 +279,32 @@ static void initGui(GuiApplication* guiApp)
 // Initializes and runs Vexo application
 static int runApp(QCoreApplication* qtApp)
 {
+#ifdef Q_OS_MACOS
+    // Finder may deliver documents before the main window is ready.
+    struct FinderEvents : QObject {
+        QPointer<MainWindow> window;
+        std::vector<FilePath> pending;
+        bool eventFilter(QObject*, QEvent* event) override {
+            if (event->type() != QEvent::FileOpen)
+                return false;
+            const auto path = static_cast<QFileOpenEvent*>(event)->file();
+            if (path.isEmpty())
+                return false;
+            pending.push_back(filepathFrom(path));
+            if (window)
+                flush();
+            return true;
+        }
+        void flush() {
+            if (!pending.empty()) {
+                std::vector<FilePath> files;
+                files.swap(pending);
+                window->openDocumentsFromList(files);
+            }
+        }
+    } finder;
+    qtApp->installEventFilter(&finder);
+#endif
     const CommandLineArguments args = processCommandLine();
 
     // Helper function: print critical message and exit application with code failure
@@ -421,6 +452,10 @@ static int runApp(QCoreApplication* qtApp)
     });
 
     mainWindow.show();
+#ifdef Q_OS_MACOS
+    finder.window = &mainWindow;
+    finder.flush();
+#endif
     if (!args.listFilepathToOpen.empty()) {
         QTimer::singleShot(0, qtApp, [&]{ mainWindow.openDocumentsFromList(args.listFilepathToOpen); });
     }
@@ -463,6 +498,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationName("Vexo");
     QCoreApplication::setApplicationVersion(QString::fromUtf8(Vexo::strVersion));
     QApplication app(argc, argv);
+    Vexo::installSmoothScrolling(&app);
     QIcon icon;
     for (int size : {16, 24, 32, 64, 128, 256})
         icon.addFile(QStringLiteral(":/images/appicon_%1.png").arg(size));
