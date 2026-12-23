@@ -57,6 +57,7 @@ private:
 
     class Properties;
     Assimp::Importer m_importer;
+    bool m_isGarment = false;
     const aiScene* m_scene = nullptr;
 
     std::vector<OccHandle<Poly_Triangulation>> m_vecTriangulation;

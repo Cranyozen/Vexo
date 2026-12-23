@@ -1,4 +1,5 @@
 #include "bambu.h"
+#include "zpac.h"
 #include "zip_headers.h"
 #include <QDir>
 #include <QTemporaryDir>
@@ -104,6 +105,8 @@ bool withModelArchive(const std::string& path, const std::function<void(const st
                       std::string& error)
 {
     const auto source = QString::fromUtf8(path.c_str());
+    if (source.endsWith(".zpac", Qt::CaseInsensitive))
+        return withZpac(source, read, error);
     if (!source.endsWith(".3mf",Qt::CaseInsensitive)) { read(path); return true; }
     QZipReader zip(source);
     const QString main = "3D/3dmodel.model";

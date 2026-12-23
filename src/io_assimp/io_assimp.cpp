@@ -16,6 +16,9 @@ gsl::span<const Format> AssimpFactoryReader::formats() const
         Format_AMF,
         Format_3DS,
         Format_3MF,
+#ifdef VEXO_BAMBU_ARCHIVE
+        Format_ZPAC,
+#endif
         Format_COLLADA,
         Format_FBX,
         Format_X3D,

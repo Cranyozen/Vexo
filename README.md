@@ -28,6 +28,7 @@ Windows x64 版启用 Assimp 后，以下 18 类格式的 19 个样例均已通�
 | --- | --- |
 | 工程模型 | STEP `.step`、IGES `.iges`、OpenCascade BREP `.brep`、DXF `.dxf` |
 | 网格与打印 | STL `.stl`、OBJ `.obj`、PLY `.ply`、OFF `.off`、AMF `.amf`、3MF `.3mf` |
+| 服装 | CLO / Marvelous Designer `.zpac`（已保存的三维三角网格、面料底色、透明度和外部 BaseColor 贴图） |
 | 三维场景 | glTF `.gltf` 和 `.glb`、VRML `.wrl`、FBX `.fbx`、3DS `.3ds`、Collada `.dae`、X3D `.x3d`、DirectX `.x`、Blender `.blend` |
 
 - 首页使用 912 × 576 深色预览。DXF 使用俯视图，其他格式默认使用等轴视图。返回首页后，程序会在后台重建旧版、损坏或源文件时间发生变化的缓存，生成成功后替换旧图。
@@ -69,7 +70,11 @@ cmake --build build --config Release --parallel
 
 Linux 和 macOS 单配置构建可在 build 目录执行 `./test-vexo`。无桌面的 Linux 环境需要虚拟显示服务。依赖安装和其他生成器的测试命令见 [.github/workflows](.github/workflows)。
 
-拓竹跨文件 3MF 转换依赖 Qt 私有 ZIP 接口。配置阶段会检查头文件与链接符号。若缺失，保留 Assimp 标准导入并输出警告。Linux 和 macOS 的实际通过情况以对应 CI 结果为准。
+拓竹跨文件 3MF 转换和 ZPAC 导入依赖 Qt 私有 ZIP 接口。配置阶段会检查头文件与链接符号。若缺失，保留 Assimp 标准导入并输出警告。Linux 和 macOS 的实际通过情况以对应 CI 结果为准。
+
+ZPAC 预览已用 Marvelous Designer 8 的 PAC 数据验证。请先从 RAR 中解出 `.zpac`。文件和解压后的 PAC 各限 256 MiB。导入时将 Y 向上转为 Z 向上。暂不支持四边形裁片、重新模拟或法线、粗糙度等额外贴图。
+
+将外部 `*_BaseColor.png` 或 `*_BaseColor.jpg` 和 ZPAC 放在同一目录。存在多张时使用以模型文件名加下划线开头的首张。默认读取裁片 baTex 和 m3LtoUV，UV 引导框无效时按 1000 × 1000 处理。若外部图集经过重新排版，可放入同名 `.uv.json` 指定每种面料的取图范围。键为从零开始的面料编号，值依次为左下角 U、V、宽、高，单位为整图的比例。每块裁片独立映射到该矩形。汉服样例请把 [111111.uv.json](doc/111111.uv.json) 与 `111111.zpac`、`yyy_FABRIC_BaseColor.png` 放在一起，花纹位置为近似值。
 
 ## Windows 本地构建
 

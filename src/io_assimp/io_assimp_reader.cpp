@@ -4,6 +4,8 @@
 ****************************************************************************/
 
 #include "io_assimp_reader.h"
+#include <TDataStd_UAttribute.hxx>
+#include "../base/garment_marker.h"
 #include "../base/brep_utils.h"
 #include "../base/caf_utils.h"
 #include "../base/cpp_utils.h"
@@ -372,7 +374,12 @@ bool AssimpReader::readFile(const FilePath& filepath, TaskProgress* progress)
     m_mapEmbeddedTexture.clear();
     m_mapFileTexture.clear();
 
+    auto extension = filepath.extension().u8string();
+    for (char& c : extension)
+        c = std::tolower(c, std::locale::classic());
+    m_isGarment = extension == ".zpac";
     const unsigned flags =
+            (m_isGarment ? aiProcess_GenSmoothNormals : 0) |
             aiProcess_Triangulate
             | aiProcess_JoinIdenticalVertices
             //| aiProcess_SortByPType /* Crashes with assimp-5.3.1 on Windows */
@@ -394,7 +401,8 @@ bool AssimpReader::readFile(const FilePath& filepath, TaskProgress* progress)
     m_importer.SetPropertyBool(AI_CONFIG_PP_PTV_KEEP_HIERARCHY, true);
     m_importer.SetProgressHandler(new AssimpProgressHandler(progress));
     const auto ext = filepath.extension().u8string();
-    const bool meshFile = ext == ".3mf" || ext == ".3MF" || ext == ".obj" || ext == ".OBJ";
+    const bool meshFile = ext == ".3mf" || ext == ".3MF" || ext == ".obj" || ext == ".OBJ"
+            || ext == ".zpac" || ext == ".ZPAC";
 
     const auto read = [&](const std::string& path) {
         m_scene = m_importer.ReadFile(path, flags);
@@ -780,6 +788,8 @@ void AssimpReader::transferSceneNode(
     if (!node)
         return;
 
+    if (m_isGarment && !node->mParent)
+        TDataStd_UAttribute::Set(labelEntity, garmentMarker());
     const std::string nodeName = node->mName.C_Str();
 
     const aiNodeData nodeData = Cpp::findValue(node, m_mapNodeData);
@@ -818,6 +828,8 @@ void AssimpReader::transferSceneNode(
         const TDF_Label labelComponent = targetDoc->xcaf().shapeTool()->AddComponent(labelEntity, face);
         const TDF_Label labelFace = XCaf::shapeReferred(labelComponent);
 
+        if (m_isGarment)
+            TDataStd_UAttribute::Set(labelFace, garmentMarker());
         if (mesh->mMaterialIndex < m_vecMaterial.size()) {
             const OccHandle<XCAFDoc_VisMaterial>& material = m_vecMaterial.at(mesh->mMaterialIndex);
             const TDF_Label materialLabel = Cpp::findValue(material, m_mapMaterialLabel);

@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -and $PSVersionTable.PSEdition -eq 'Core') { throw 'Windows only' }
 $extensions = '.step','.stp','.iges','.igs','.brep','.dxf','.stl','.obj','.ply','.off',
-              '.amf','.3mf','.gltf','.glb','.wrl','.vrml','.fbx','.3ds','.dae','.blend','.x3d','.x'
+              '.amf','.3mf','.zpac','.gltf','.glb','.wrl','.vrml','.fbx','.3ds','.dae','.blend','.x3d','.x'
 $hkcu = [Microsoft.Win32.Registry]::CurrentUser
 $classes = 'Software\Classes'
 $cap = 'Software\Vexo\Capabilities'

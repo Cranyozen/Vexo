@@ -27,6 +27,7 @@ std::string_view formatIdentifier(Format format)
     case Format_OFF:   return "OFF";
     case Format_3DS:   return "3DS";
     case Format_3MF:   return "3MF";
+    case Format_ZPAC:  return "ZPAC";
     case Format_COLLADA: return "COLLADA";
     case Format_FBX:   return "FBX";
     case Format_X3D:   return "X3D";
@@ -55,6 +56,7 @@ std::string_view formatName(Format format)
     case Format_OFF:   return "Object File Format";
     case Format_3DS:   return "3DS Max File";
     case Format_3MF:   return "3D Manufacturing Format";
+    case Format_ZPAC:  return "CLO / Marvelous Designer Garment";
     case Format_COLLADA: return "COLLAborative Design Activity(ISO/PAS 17506)";
     case Format_FBX:   return "Filmbox";
     case Format_X3D:   return "Extensible 3D Graphics(ISO/IEC 19775/19776/19777)";
@@ -70,6 +72,7 @@ gsl::span<std::string_view> formatFileSuffixes(Format format)
     static std::string_view suffix_img[]  = { "bmp", "jpeg", "jpg", "png", "gif", "ppm", "tiff" };
     static std::string_view suffix_3ds[]  = { "3ds" };
     static std::string_view suffix_3mf[]  = { "3mf" };
+    static std::string_view suffix_zpac[] = { "zpac" };
     static std::string_view suffix_amf[]  = { "amf" };
     static std::string_view suffix_collada[] = { "dae", "zae" };
     static std::string_view suffix_dxf[]  = { "dxf" };
@@ -92,6 +95,7 @@ gsl::span<std::string_view> formatFileSuffixes(Format format)
     case Format_Image: return suffix_img;
     case Format_3DS:   return suffix_3ds;
     case Format_3MF:   return suffix_3mf;
+    case Format_ZPAC:  return suffix_zpac;
     case Format_AMF:   return suffix_amf;
     case Format_COLLADA: return suffix_collada;
     case Format_DXF:   return suffix_dxf;

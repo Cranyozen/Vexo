@@ -19,6 +19,7 @@
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
 #include "pickable_shape.h"
+#include "../base/garment_marker.h"
 
 namespace Vexo {
 
@@ -48,7 +49,7 @@ GraphicsObjectPtr GraphicsShapeObjectDriver::createObject(const TDF_Label& label
         auto object = new PickableShape(label);
         object->SetDisplayMode(AIS_Shaded);
         object->SetMaterial(Graphic3d_NOM_PLASTER);
-        object->Attributes()->SetFaceBoundaryDraw(true);
+        object->Attributes()->SetFaceBoundaryDraw(!label.IsAttribute(garmentMarker()));
         object->Attributes()->SetFaceBoundaryAspect(
             new Prs3d_LineAspect(Quantity_NOC_BLACK, Aspect_TOL_SOLID, 1.)
         );
@@ -67,6 +68,14 @@ void GraphicsShapeObjectDriver::applyDisplayMode(GraphicsObjectPtr object, Enume
     this->throwIf_differentDriver(object);
     this->throwIf_invalidDisplayMode(mode);
 
+    if (mode == DisplayMode_ShadedWithFaceBoundary) {
+        auto link = OccHandle<AIS_ConnectedInteractive>::DownCast(object);
+        auto shape = OccHandle<XCAFPrs_AISObject>::DownCast(object);
+        if (link && link->HasConnection())
+            shape = OccHandle<XCAFPrs_AISObject>::DownCast(link->ConnectedTo());
+        if (shape && shape->GetLabel().IsAttribute(garmentMarker()))
+            mode = DisplayMode_Shaded;
+    }
     if (mode == this->currentDisplayMode(object))
         return;
 
