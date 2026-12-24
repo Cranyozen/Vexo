@@ -23,6 +23,7 @@
 #include <StepBasic_DerivedUnit.hxx>
 #include <StepBasic_DerivedUnitElement.hxx>
 #include <StepBasic_MeasureWithUnit.hxx>
+#include <StepBasic_MeasureValueMember.hxx>
 #include <StepBasic_SiUnitAndMassUnit.hxx>
 #include <StepBasic_SiUnitAndLengthUnit.hxx>
 #include <StepRepr_MeasureRepresentationItem.hxx>
@@ -31,6 +32,8 @@
 #include <unordered_map>
 #include <vector>
 #include <gsl/util>
+#include "../base/libfromchars.h"
+#include <cmath>
 #if OCC_VERSION_HEX >= 0x070900
 #include <StepVisual_PresentationLayerAssignment.hxx>
 #include <XSControl_WorkSession.hxx>
@@ -146,6 +149,73 @@ bool cafReadFile(IGESCAFControl_Reader& reader, const FilePath& filepath, TaskPr
 }
 
 namespace {
+
+#if OCC_VERSION_HEX >= 0x070500 && OCC_VERSION_HEX < 0x070900
+// Older STEP readers can discard NUMERIC_MEASURE while retaining its unit
+// and entity ID. Revisit the file only when a value was left untyped.
+static void recoverNumericMeasures(STEPCAFControl_Reader& reader, const FilePath& path)
+{
+    const auto model = reader.Reader().StepModel();
+    if (!model || !reader.GetMatMode()) return;
+    std::unordered_map<int, StepBasic_MeasureWithUnit*> missing;
+    for (int i = 1; i <= model->NbEntities(); ++i) {
+        const auto item = OccHandle<StepRepr_MeasureRepresentationItem>::DownCast(model->Value(i));
+        if (!item || !item->Measure()) continue;
+        const auto measure = item->Measure();
+        const auto member = measure->ValueComponentMember();
+        const int id = model->IdentLabel(item);
+        if (id > 0 && member && !member->HasName() && measure->ValueComponent() == 0.
+                && measure->UnitComponent().DerivedUnit())
+            missing.emplace(id, measure.get());
+    }
+    if (missing.empty()) return;
+
+    std::ifstream input(path, std::ios::binary);
+    std::string record;
+    bool quoted = false;
+    for (char c; !missing.empty() && input.get(c); ) {
+        if (c == '\'') {
+            if (quoted && input.peek() == '\'') {
+                input.get(); // Escaped apostrophe inside a STEP string
+                continue;
+            }
+            quoted = !quoted;
+        }
+        else if (quoted) continue;
+        if (c == '/' && input.peek() == '*') {
+            input.get();
+            while (input.get(c) && !(c == '*' && input.peek() == '/')) {}
+            input.get();
+            continue;
+        }
+        if (c != ';') {
+            // Omit string contents and bound storage for large unrelated lists.
+            if (c > ' ' && record.size() < 256) record += c;
+            continue;
+        }
+        std::string_view line(record);
+        auto reset = gsl::finally([&] { record.clear(); });
+        if (line.empty() || line.front() != '#') continue;
+        int id = 0;
+        const auto parsed = fromChars(line.substr(1), id);
+        if (parsed.ec != std::errc{}) continue;
+        const auto it = missing.find(id);
+        if (it == missing.end()) continue;
+        line.remove_prefix(parsed.ptr - line.data());
+        constexpr std::string_view prefix = "=MEASURE_REPRESENTATION_ITEM('',NUMERIC_MEASURE(";
+        if (line.substr(0, prefix.size()) != prefix) continue;
+        line.remove_prefix(prefix.size());
+        if (!line.empty() && line.front() == '+') line.remove_prefix(1);
+        double value = 0.;
+        const auto number = fromChars(line, value);
+        if (number.ec == std::errc{} && std::isfinite(value)
+                && line.substr(number.ptr - line.data(), 3) == "),#") {
+            it->second->SetValueComponent(value);
+            missing.erase(it);
+        }
+    }
+}
+#endif
 
 #if OCC_VERSION_HEX >= 0x070900
 // Some exporters repeat a multi-megabyte list of references for many layers.
@@ -301,7 +371,11 @@ bool cafReadFile(STEPCAFControl_Reader& reader, const FilePath& filepath, TaskPr
     std::istream retry(&original);
     return reader.ReadStream(filepath.u8string().c_str(), retry) == IFSelect_RetDone && !original.aborted();
 #else
-    return cafGenericReadFile(reader, filepath, progress);
+    if (!cafGenericReadFile(reader, filepath, progress)) return false;
+#if OCC_VERSION_HEX >= 0x070500
+    recoverNumericMeasures(reader, filepath);
+#endif
+    return true;
 #endif
 }
 
@@ -310,8 +384,8 @@ TDF_LabelSequence cafTransfer(IGESCAFControl_Reader& reader, DocumentPtr doc, Ta
 }
 
 TDF_LabelSequence cafTransfer(STEPCAFControl_Reader& reader, DocumentPtr doc, TaskProgress* progress) {
-#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 9, 0) && OCC_VERSION_HEX < OCC_VERSION_CHECK(7, 10, 0)
-    // OCCT 7.9 ReadMaterials converts lengths but treats prefixed SI masses as grams.
+#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 5, 0) && OCC_VERSION_HEX < OCC_VERSION_CHECK(7, 10, 0)
+    // OCCT ReadMaterials converts lengths but treats prefixed SI masses as grams.
     // Only adjust mass/length^3 during transfer. A reader can be transferred again.
     std::unordered_map<StepBasic_MeasureWithUnit*, double> original;
     auto restore = gsl::finally([&] {

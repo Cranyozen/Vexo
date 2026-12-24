@@ -204,12 +204,19 @@ void TestIO::IO_stepDensity_test()
     QFile cube("tests/inputs/cube.step");
     QVERIFY(cube.open(QIODevice::ReadOnly));
     const QByteArray source = cube.readAll();
-    for (bool kilo : { false, true }) {
+    struct DensityCase { const char* prefix; const char* value; double expected; };
+    const DensityCase cases[] = {
+        { "$", "7850000.", 7850. },
+        { ".KILO.", "7850.", 7850. },
+        { ".KILO.", "\n  2.7E+3\n", 2700. }
+    };
+    for (const auto& sample : cases) {
         QByteArray data = source;
         QByteArray material = R"(#400 = PROPERTY_DEFINITION('material','',#5);
 #401 = PROPERTY_DEFINITION_REPRESENTATION(#400,#402);
 #402 = REPRESENTATION('material',(#403,#404),#345);
 #403 = DESCRIPTIVE_REPRESENTATION_ITEM('Steel','Steel');
+/* #404 = MEASURE_REPRESENTATION_ITEM('density',NUMERIC_MEASURE(1.),#405); */
 #404 = MEASURE_REPRESENTATION_ITEM('density',NUMERIC_MEASURE(VALUE),#405);
 #405 = DERIVED_UNIT((#406,#407));
 #406 = DERIVED_UNIT_ELEMENT(#408,1.);
@@ -217,8 +224,8 @@ void TestIO::IO_stepDensity_test()
 #408 = ( MASS_UNIT() NAMED_UNIT(*) SI_UNIT(PREFIX,.GRAM.) );
 #409 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.) );
 )";
-        material.replace("PREFIX", kilo ? ".KILO." : "$");
-        material.replace("VALUE", kilo ? "7850." : "7850000.");
+        material.replace("PREFIX", sample.prefix);
+        material.replace("VALUE", sample.value);
         data.insert(data.lastIndexOf("ENDSEC;"), material);
         QTemporaryFile file("tests/outputs/density-XXXXXX.step");
         QVERIFY(file.open());
@@ -228,7 +235,7 @@ void TestIO::IO_stepDensity_test()
         auto doc = app->newDocument();
         const FilePath path = file.fileName().toStdString();
         QVERIFY(m_ioSystem->importInDocument().targetDocument(doc).withFilepath(path).execute());
-        QCOMPARE(XCaf::shapeMaterialDensity(doc->firstEntityNodeLabel()).value(), 7850.);
+        QCOMPARE(XCaf::shapeMaterialDensity(doc->firstEntityNodeLabel()).value(), sample.expected);
     }
 }
 
