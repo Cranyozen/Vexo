@@ -2,6 +2,16 @@
 
 #include "../base/brep_utils.h"
 #include "../base/mesh_utils.h"
+#include "../base/xcaf.h"
+#include <TDocStd_Document.hxx>
+#include <TNaming_Builder.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_GraphNode.hxx>
+#include <XCAFDoc.hxx>
+#include <gsl/util>
+#if OCC_VERSION_HEX >= 0x070900
+#include <XCAFDoc_Editor.hxx>
+#endif
 #include <algorithm>
 #include <Precision.hxx>
 #include <TopoDS_Edge.hxx>
@@ -34,7 +44,7 @@ public:
     // Adapted from fougue/mayo#431. Style dispatch rebuilds the face drawers.
     void DispatchStyles(Standard_Boolean sync = Standard_False) override
     {
-        XCAFPrs_AISObject::DispatchStyles(sync);
+        dispatchProductStyles(sync);
         m_hasUnboundedFaces = false;
         BRepUtils::forEachSubFace(Shape(), [this](const TopoDS_Face& face) {
             if (TopExp_Explorer(face, TopAbs_WIRE).More() || BRep_Tool::Surface(face).IsNull())
@@ -106,6 +116,50 @@ protected:
     }
 
 private:
+    void dispatchProductStyles(bool sync)
+    {
+#if OCC_VERSION_HEX >= 0x070900
+        const auto product = GetLabel();
+        if (XCaf::isShapeSimple(product) && XCaf::hasDenseLayers(product)) {
+            // XCAFPrs resolves every layer name against the entire layer table.
+            // Supply a transient style-only view of the same TopoDS shapes.
+            // The real document retains all native, bidirectional layer links.
+            Handle(TDocStd_Document) styles = new TDocStd_Document("BinXCAF");
+            XCAFDoc_DocumentTool::Set(styles->Main());
+            auto shapes = XCAFDoc_DocumentTool::ShapeTool(styles->Main());
+            auto colors = XCAFDoc_DocumentTool::ColorTool(styles->Main());
+            auto layers = XCAFDoc_DocumentTool::LayerTool(product);
+            const auto root = shapes->NewShape();
+            shapes->SetShape(root, XCaf::shape(product));
+            NCollection_DataMap<Handle(XCAFDoc_VisMaterial), Handle(XCAFDoc_VisMaterial)> materials;
+            auto copyStyle = [&](const TDF_Label& src, const TDF_Label& dst) {
+                XCAFDoc_Editor::CloneMetaData(src, dst, &materials, true, false, false, true, false);
+                Handle(XCAFDoc_GraphNode) links;
+                if (!src.FindAttribute(XCAFDoc::LayerRefGUID(), links)) return;
+                for (int i = 1; i <= links->NbFathers(); ++i) {
+                    if (layers->IsVisible(links->GetFather(i)->Label())) return;
+                }
+                if (links->NbFathers()) colors->SetVisibility(dst, false);
+            };
+            const auto originalColors = XCAFDoc_DocumentTool::ColorTool(product);
+            if (originalColors->IsColorByLayer(product))
+                return XCAFPrs_AISObject::DispatchStyles(sync);
+            copyStyle(product, root);
+            for (const auto& sub : XCaf::shapeSubs(product)) {
+                if (originalColors->IsColorByLayer(sub))
+                    return XCAFPrs_AISObject::DispatchStyles(sync);
+                const auto dst = root.NewChild();
+                TNaming_Builder(dst).Generated(XCaf::shape(sub));
+                copyStyle(sub, dst);
+            }
+            auto restore = gsl::finally([&] { SetLabel(product); });
+            SetLabel(root);
+            return XCAFPrs_AISObject::DispatchStyles(sync);
+        }
+#endif
+        XCAFPrs_AISObject::DispatchStyles(sync);
+    }
+
     bool m_hasUnboundedFaces = false;
     Handle(Poly_Triangulation) source;
     TopLoc_Location location;

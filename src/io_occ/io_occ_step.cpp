@@ -34,6 +34,7 @@
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_LayerTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
+#include <unordered_map>
 #endif
 #include <fmt/format.h>
 #include <stdexcept>
@@ -75,6 +76,9 @@ void attachStepLayers(const Layers& layers, const Handle(XSControl_WorkSession)&
     auto shapes = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
     auto tool = XCAFDoc_DocumentTool::LayerTool(doc->Main());
     const auto process = session->TransferReader()->TransientProcess();
+    // Large exports often repeat the same faces on hundreds of layers. The
+    // transfer graph is immutable here, including unsuccessful translations.
+    std::unordered_map<const Standard_Transient*, TDF_Label> resolved;
     for (const auto& layer : layers) {
         if (TaskProgress::isAbortRequested(progress)) return;
         bool visible = true;
@@ -87,14 +91,20 @@ void attachStepLayers(const Layers& layers, const Handle(XSControl_WorkSession)&
         }
         TDF_Label group;
         for (int i = 1; i <= layer->NbAssignedItems(); ++i) {
+            if ((i & 4095) == 0 && TaskProgress::isAbortRequested(progress)) return;
             const auto item = layer->AssignedItemsValue(i).Value();
             if (!item) continue;
-            const auto shape = TransferBRep::ShapeResult(process, item);
-            if (shape.IsNull()) continue;
-            TDF_Label label;
-            const bool indexed = shape.Location().IsIdentity()
-                    && shapes->SearchUsingMap(shape, label, false, true);
-            if (!indexed && !shapes->Search(shape, label, true, true, true)) continue;
+            const auto [entry, inserted] = resolved.try_emplace(item.get());
+            if (inserted) {
+                const auto shape = TransferBRep::ShapeResult(process, item);
+                if (shape.IsNull()) continue;
+                TDF_Label target;
+                if ((shape.Location().IsIdentity() && shapes->SearchUsingMap(shape, target, false, true))
+                        || shapes->Search(shape, target, true, true, true))
+                    entry->second = target;
+            }
+            const auto& label = entry->second;
+            if (label.IsNull()) continue;
             if (group.IsNull())
                 group = tool->AddLayer(TCollection_ExtendedString(layer->Name()->String()), visible);
             tool->SetLayer(label, group);

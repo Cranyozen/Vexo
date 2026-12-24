@@ -14,6 +14,8 @@
 #include <XCAFDoc_Area.hxx>
 #include <XCAFDoc_Centroid.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_GraphNode.hxx>
+#include <TDF_ChildIterator.hxx>
 #include <XCAFDoc_Volume.hxx>
 
 #include <optional>
@@ -76,6 +78,22 @@ TDF_LabelSequence XCaf::shapeSubs(const TDF_Label& lbl)
     TDF_LabelSequence seq;
     XCAFDoc_ShapeTool::GetSubShapes(lbl, seq);
     return seq;
+}
+
+bool XCaf::hasDenseLayers(const TDF_Label& label)
+{
+    auto count = [](const TDF_Label& item) {
+        OccHandle<XCAFDoc_GraphNode> links;
+        return item.FindAttribute(XCAFDoc::LayerRefGUID(), links) ? links->NbFathers() : 0;
+    };
+    int total = count(label);
+    if (total >= 64) return true;
+    for (TDF_ChildIterator it(label, false); it.More(); it.Next()) {
+        const int n = count(it.Value());
+        total += n;
+        if (n >= 64 || total >= 4096) return true;
+    }
+    return false;
 }
 
 bool XCaf::isShape(const TDF_Label& lbl)

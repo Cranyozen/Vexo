@@ -187,7 +187,9 @@ void Document::deepExpandCompounds(const TDF_Label& label)
         // Only expand compound|compsolid shapes containing at least one solid
         if (shape.ShapeType() == TopAbs_COMPOUND || shape.ShapeType() == TopAbs_COMPSOLID) {
             TopExp_Explorer explorer(shape, TopAbs_SOLID);
-            if (explorer.More())
+            // Expanding a densely layered compound copies and unlinks every
+            // membership. Keep its original STEP product and subshape labels.
+            if (explorer.More() && !XCaf::hasDenseLayers(label))
                 XCAFDoc_Editor::Expand(this->Main(), label, false/*!recursive*/);
         }
     }

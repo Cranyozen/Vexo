@@ -31,6 +31,13 @@
 #include <unordered_map>
 #include <vector>
 #include <gsl/util>
+#if OCC_VERSION_HEX >= 0x070900
+#include <StepVisual_PresentationLayerAssignment.hxx>
+#include <XSControl_WorkSession.hxx>
+#include <charconv>
+#include <cstring>
+#include <string_view>
+#endif
 
 namespace Vexo::IO::Private {
 
@@ -140,21 +147,106 @@ bool cafReadFile(IGESCAFControl_Reader& reader, const FilePath& filepath, TaskPr
 
 namespace {
 
+#if OCC_VERSION_HEX >= 0x070900
+// Some exporters repeat a multi-megabyte list of references for many layers.
+// Intern only byte-identical plain lists within one input block. The layer
+// entities, their names and all references TO those entities stay distinct.
+class StepLayerLists {
+public:
+    size_t compact(char* data, size_t size)
+    {
+        const std::string_view block(data, size);
+        std::unordered_map<std::string_view, int> lists;
+        std::vector<std::pair<size_t, size_t>> skips;
+        for (size_t i = 0; i < size; ++i) {
+            const char c = data[i];
+            if (m_comment) {
+                if (m_prev == '*' && c == '/') m_comment = false;
+                m_prev = c;
+                continue;
+            }
+            if (c == '\'') m_string = !m_string;
+            if (m_string) continue;
+            if (m_prev == '/' && c == '*') m_comment = true;
+            const bool record = m_prev == ';' && c == '#';
+            if (c > ' ') m_prev = c;
+            if (!record) continue;
+            int id = 0;
+            const auto parsed = std::from_chars(data + i + 1, data + size, id);
+            constexpr std::string_view prefix = "=PRESENTATION_LAYER_ASSIGNMENT('";
+            const size_t pos = parsed.ptr - data;
+            if (parsed.ec != std::errc{} || id <= 0 || block.substr(pos, prefix.size()) != prefix)
+                continue;
+            const auto nameEnd = block.find('\'', pos + prefix.size());
+            if (nameEnd == block.npos || block.substr(nameEnd, 5) != "','',") continue;
+            const auto open = block.find_first_not_of(" \r\n\t", nameEnd + 5);
+            if (open == block.npos || block[open] != '(') continue;
+            const auto end = block.find_first_not_of("0123456789#, \r\n\t", open + 1);
+            if (end == block.npos || end - open < 4096 || block.substr(end, 3) != "));") continue;
+            const auto list = block.substr(open + 1, end - open - 1);
+            const auto [it, first] = lists.emplace(list, id);
+            if (!first) {
+                const auto comma = list.find(',');
+                if (comma == list.npos) continue;
+                // Keep a valid singleton list until the model is parsed. Earlier
+                // list keys still reference the original block, so defer moves.
+                m_aliases.emplace(id, it->second);
+                skips.emplace_back(open + 1 + comma, end);
+            }
+            i = end + 2;
+            m_prev = ';';
+        }
+        size_t written = 0, start = 0;
+        for (const auto& [from, to] : skips) {
+            std::memmove(data + written, data + start, from - start);
+            written += from - start;
+            start = to;
+        }
+        if (start != 0) std::memmove(data + written, data + start, size - start);
+        return written + size - start;
+    }
+
+    bool restore(STEPCAFControl_Reader& reader)
+    {
+        if (m_aliases.empty()) return true;
+        const auto model = reader.Reader().StepModel();
+        std::unordered_map<int, Handle(StepVisual_PresentationLayerAssignment)> layers;
+        for (int i = 1; i <= model->NbEntities(); ++i) {
+            auto layer = Handle(StepVisual_PresentationLayerAssignment)::DownCast(model->Value(i));
+            if (layer) layers.emplace(model->IdentLabel(layer), layer);
+        }
+        for (auto [id, source] : m_aliases) {
+            auto layer = layers.find(id), original = layers.find(source);
+            if (layer == layers.end() || original == layers.end() || !original->second->AssignedItems())
+                return false;
+            layer->second->SetAssignedItems(original->second->AssignedItems());
+        }
+        return reader.Reader().WS()->ComputeGraph(true);
+    }
+private:
+    bool m_comment = false, m_string = false;
+    char m_prev = 0;
+    std::unordered_map<int, int> m_aliases;
+};
+
 // Feeds the STEP parser from a file while reporting progress. Returning end-of-file
 // once the user aborts is the only way to interrupt OpenCascade's parser.
 class ProgressFileBuf : public std::streambuf {
 public:
-    ProgressFileBuf(const FilePath& filepath, TaskProgress* progress)
+    ProgressFileBuf(const FilePath& filepath, TaskProgress* progress, bool compact = true)
         : m_file(filepath, std::ios::binary), m_progress(progress), m_buffer(1 << 20)
     {
         if (m_file) {
             m_file.seekg(0, std::ios::end);
             m_size = m_file.tellg();
             m_file.seekg(0, std::ios::beg);
+            m_compact = compact && m_size >= (512LL << 20);
+            if (m_compact) m_buffer.resize(8 << 20);
         }
     }
     bool isOpen() const { return bool(m_file); }
     bool aborted() const { return m_aborted; }
+    StepLayerLists layerLists;
 
 protected:
     int_type underflow() override
@@ -164,10 +256,12 @@ protected:
             return traits_type::eof();
         }
         m_file.read(m_buffer.data(), std::streamsize(m_buffer.size()));
-        const auto count = size_t(m_file.gcount());
+        auto count = size_t(m_file.gcount());
         if (count == 0)
             return traits_type::eof();
         m_read += count;
+        if (m_compact)
+            count = layerLists.compact(m_buffer.data(), count);
         if (m_progress && m_size > 0)
             m_progress->setValue(100. * double(m_read) / double(m_size));
         setg(m_buffer.data(), m_buffer.data(), m_buffer.data() + count);
@@ -181,7 +275,9 @@ private:
     long long m_size = 0;
     long long m_read = 0;
     bool m_aborted = false;
+    bool m_compact = false;
 };
+#endif
 
 } // namespace
 
@@ -192,7 +288,15 @@ bool cafReadFile(STEPCAFControl_Reader& reader, const FilePath& filepath, TaskPr
         return false;
     std::istream stream(&buf);
     const IFSelect_ReturnStatus status = reader.ReadStream(filepath.u8string().c_str(), stream);
-    return status == IFSelect_RetDone && !buf.aborted();
+    if (status != IFSelect_RetDone || buf.aborted() || TaskProgress::isAbortRequested(progress))
+        return false;
+    if (buf.layerLists.restore(reader)) return true;
+    // A reader that discarded STEP identifiers cannot resolve the aliases.
+    // Never transfer a partially restored model.
+    ProgressFileBuf original(filepath, progress, false);
+    if (!original.isOpen() || TaskProgress::isAbortRequested(progress)) return false;
+    std::istream retry(&original);
+    return reader.ReadStream(filepath.u8string().c_str(), retry) == IFSelect_RetDone && !original.aborted();
 #else
     return cafGenericReadFile(reader, filepath, progress);
 #endif
