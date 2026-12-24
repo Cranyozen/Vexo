@@ -76,14 +76,37 @@ jobs:
           -Dassimp_DIR=${{github.workspace}}/assimp-%assimp_version%/lib/cmake/assimp-%assimp_version:~0,3%
         if errorlevel 1 exit /b 1
         cmake --build . ^
-          --config Debug ^
+          --config Release ^
           --parallel ${{steps.cpu-cores.outputs.count}}
 
     - name: Execute Unit Tests
       working-directory: ${{github.workspace}}/build
       shell: cmd
       run: |
-        debug\test-vexo.exe -o utests-output.txt
+        Release\test-vexo.exe -o utests-output.txt
         set "test_status=%ERRORLEVEL%"
         type utests-output.txt
         exit /b %test_status%
+
+    - name: Package and verify Windows application
+      shell: pwsh
+      run: |
+        $package = New-Item -ItemType Directory -Path Vexo-Windows-x64-Release
+        Copy-Item build/Release/vexo.exe, build/Release/vexo-conv.exe, build/Release/*.dll, LICENSE.txt -Destination $package
+        Set-Location $package
+        windeployqt --release --no-translations --compiler-runtime vexo.exe vexo-conv.exe
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        if (!(Test-Path platforms/qwindows.dll)) { throw 'Missing Qt Windows plugin' }
+        $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+        foreach ($exe in 'vexo.exe', 'vexo-conv.exe') {
+          $proc = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList '--version' -WindowStyle Hidden -PassThru
+          if (!$proc.WaitForExit(30000)) { throw "$exe timed out" }
+          if ($proc.ExitCode -ne 0) { throw "$exe failed with code $($proc.ExitCode)" }
+        }
+
+    - name: Upload Windows application
+      uses: actions/upload-artifact@v4
+      with:
+        name: Vexo-Windows-x64-Release
+        path: Vexo-Windows-x64-Release/
+        if-no-files-found: error
