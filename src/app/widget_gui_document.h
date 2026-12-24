@@ -17,6 +17,7 @@ class QMenu;
 namespace Vexo {
 
 class ButtonFlat;
+class CubeButton;
 class GuiDocument;
 class IWidgetOccView;
 class WidgetClipPlanes;
@@ -57,6 +58,7 @@ private:
     void createMenuItemVisibility(QWidget* container);
     QRect viewControlsRect() const;
     void layoutViewControls();
+    void updateCubeControls(bool dragging = false);
     void layoutWidgetPanel(QWidget* panel);
     void layoutWidgetPanels();
 
@@ -67,6 +69,8 @@ private:
     GuiDocument* m_guiDoc = nullptr;
     IWidgetOccView* m_qtOccView = nullptr;
     QWidget* m_widgetBtns = nullptr;
+    struct CubeControl { CubeButton* button; QPoint offset; };
+    QList<CubeControl> m_cubeControls;
     WidgetOccViewController* m_controller = nullptr;
     WidgetClipPlanes* m_widgetClipPlanes = nullptr;
     WidgetExplodeAssembly* m_widgetExplodeAsm = nullptr;

@@ -21,15 +21,71 @@
 #include "widget_occ_view_controller.h"
 #include "qtwidgets_utils.h"
 
+#include <QtCore/QVariantAnimation>
 #include <QtGui/QPainter>
+#include <QtGui/QCursor>
 #include <QtGui/QGuiApplication>
 #include <QtWidgets/QBoxLayout>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QToolButton>
+#include <V3d_View.hxx>
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
+#include <cmath>
 #include <QtWidgets/QProxyStyle>
 #include <QtWidgets/QWidgetAction>
 #include <Standard_Version.hxx>
 
 namespace Vexo {
+
+class CubeButton final : public QToolButton {
+public:
+    explicit CubeButton(QWidget* parent) : QToolButton(parent)
+    {
+        hide();
+        m_fade.setDuration(160);
+        m_fade.setStartValue(0.);
+        m_fade.setEndValue(1.);
+        m_fade.setEasingCurve(QEasingCurve::InOutSine);
+        connect(&m_fade, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(&m_fade, &QVariantAnimation::finished, this, [this] {
+            if (!m_targetVisible)
+                hide();
+        });
+    }
+
+    void fadeTo(bool visible)
+    {
+        if (visible == m_targetVisible)
+            return;
+        m_targetVisible = visible;
+        setAttribute(Qt::WA_TransparentForMouseEvents, !visible);
+        if (visible)
+            show();
+        m_fade.setDirection(visible ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
+        if (m_fade.state() != QAbstractAnimation::Running)
+            m_fade.start();
+    }
+
+    bool requiresFace = false;
+    bool followsFace = false;
+    double angle = 0.;
+
+private:
+    QVariantAnimation m_fade;
+    bool m_targetVisible = false;
+
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setOpacity(m_fade.currentValue().toReal());
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.translate(width() / 2., height() / 2.);
+        painter.rotate(angle * 180. / M_PI);
+        painter.translate(-width() / 2., -height() / 2.);
+        icon().paint(&painter, rect(), Qt::AlignCenter, underMouse() ? QIcon::Active : QIcon::Normal);
+    }
+};
 
 namespace {
 
@@ -115,6 +171,7 @@ WidgetGuiDocument::WidgetGuiDocument(GuiDocument* guiDoc, QWidget* parent)
     layoutBtns->addWidget(m_btnExplode);
     layoutBtns->addWidget(m_btnMeasure);
     m_widgetBtns = this->createWidgetPanelContainer(widgetBtnsContents);
+    setAttribute(Qt::WA_Hover);
 
     auto gfxScene = m_guiDoc->graphicsScene();
     gfxScene->signalRedrawRequested.connectSlot([=](const OccHandle<V3d_View>& view) {
@@ -131,7 +188,11 @@ WidgetGuiDocument::WidgetGuiDocument(GuiDocument* guiDoc, QWidget* parent)
     QObject::connect(m_btnEditClipping, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetClipPlanes);
     QObject::connect(m_btnExplode, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetExplode);
     QObject::connect(m_btnMeasure, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetMeasure);
-    m_controller->signalDynamicActionStarted.connectSlot([=]{ m_guiDoc->stopViewCameraAnimation(); });
+    m_controller->signalDynamicActionStarted.connectSlot([this](V3dViewController::DynamicAction action) {
+        m_guiDoc->stopViewCameraAnimation();
+        this->updateCubeControls(action == V3dViewController::DynamicAction::Rotation);
+    });
+    m_controller->signalDynamicActionEnded.connectSlot([this] { this->updateCubeControls(); });
     m_controller->signalViewScaled.connectSlot([=]{ m_guiDoc->stopViewCameraAnimation(); });
     m_controller->signalMouseButtonClicked.connectSlot([=](Aspect_VKeyMouse btn) {
         if (btn == Aspect_VKeyMouse_LeftButton && !m_guiDoc->processAction(gfxScene->currentHighlightedOwner())) {
@@ -154,6 +215,7 @@ WidgetGuiDocument::WidgetGuiDocument(GuiDocument* guiDoc, QWidget* parent)
 
     m_guiDoc->viewCameraAnimation()->setBackend(std::make_unique<QtAnimationBackend>(QEasingCurve::OutExpo));
     m_guiDoc->viewCameraAnimation()->setRenderFunction([=](const OccHandle<V3d_View>& view){
+        this->updateCubeControls();
         if (view == m_qtOccView->v3dView())
             m_qtOccView->redraw();
     });
@@ -183,6 +245,10 @@ QColor WidgetGuiDocument::panelBackgroundColor() const
 bool WidgetGuiDocument::event(QEvent* ev)
 {
     const bool handled = QWidget::event(ev);
+    if (m_widgetBtns && (ev->type() == QEvent::HoverMove || ev->type() == QEvent::HoverEnter
+                         || ev->type() == QEvent::HoverLeave)) {
+        this->updateCubeControls(m_controller->currentDynamicAction() == V3dViewController::DynamicAction::Rotation);
+    }
     if (ev->type() == QEvent::ScreenChangeInternal && m_guiDoc && m_widgetBtns) {
         m_guiDoc->setDevicePixelRatio(devicePixelRatioF());
         layoutViewControls();
@@ -415,7 +481,66 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
         });
     }
 
-    //QStyle::PE_IndicatorArrowDown
+    // Separate buttons leave the cube faces and the surrounding canvas pickable.
+    auto addButton = [this](int x, int y, const char* name, const QString& label, int size = 24) {
+        auto button = new CubeButton(this);
+        button->setFixedSize(size, size);
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setToolTip(label);
+        button->setAccessibleName(label);
+        button->setAutoRaise(true);
+        const QIcon svg(QStringLiteral(":/images/cube/%1.svg").arg(QString::fromLatin1(name)));
+        auto hover = svg.pixmap(size * 2, size * 2);
+        QIcon icon(hover);
+        QPainter painter(&hover);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(hover.rect(), QColor("#328aff"));
+        painter.end();
+        icon.addPixmap(hover, QIcon::Active);
+        button->setIcon(icon);
+        button->setIconSize(button->size());
+        m_cubeControls.append(CubeControl{button, QPoint(x, y)});
+        return button;
+    };
+    auto home = addButton(-68, -68, "home", tr("Isometric"), 28);
+    connect(home, &QToolButton::clicked, this, [this] {
+        m_guiDoc->setViewCameraOrientation(V3d_XposYnegZpos, GuiDocument::ViewOrientationFlag_FitAll);
+    });
+
+    enum class Axis { Right, Up, Forward };
+    auto addRotation = [&](int x, int y, const char* name, const QString& label, Axis axis, int sign) {
+        auto button = addButton(x, y, name, label, axis == Axis::Forward ? 36 : 24);
+        button->requiresFace = true;
+        button->followsFace = axis != Axis::Forward;
+        if (axis == Axis::Forward)
+            button->angle = M_PI;
+        connect(button, &QToolButton::clicked, this, [this, button, axis, sign] {
+            const double angle = button->followsFace ? button->angle : 0.;
+            m_guiDoc->runViewCameraAnimation([axis, sign, angle](OccHandle<V3d_View> view) {
+                const auto camera = view->Camera();
+                const auto forward = camera->Direction();
+                const auto up = camera->Up();
+                auto direction = axis == Axis::Right ? forward.Crossed(up)
+                                     : axis == Axis::Up ? up : forward;
+                if (axis != Axis::Forward)
+                    direction.Rotate(gp_Ax1(camera->Center(), forward), angle);
+                gp_Trsf turn;
+                turn.SetRotation(gp_Ax1(camera->Center(), direction), sign * M_PI_2);
+                camera->Transform(turn);
+            });
+        });
+    };
+    addRotation(0, -49, "up", tr("Rotate up 90°"), Axis::Right, -1);
+    addRotation(0, 49, "down", tr("Rotate down 90°"), Axis::Right, 1);
+    addRotation(-49, 0, "left", tr("Rotate left 90°"), Axis::Up, -1);
+    addRotation(49, 0, "right", tr("Rotate right 90°"), Axis::Up, 1);
+    addRotation(-36, 67, "ccw", tr("Rotate counterclockwise 90°"), Axis::Forward, 1);
+    addRotation(-67, 36, "cw", tr("Rotate clockwise 90°"), Axis::Forward, -1);
+    auto views = addButton(68, 68, "menu", tr("Views"));
+    connect(views, &QToolButton::clicked, this, [views, menu] {
+        menu->popup(views->mapToGlobal(views->rect().bottomLeft()));
+    });
+
     QObject::connect(menuBtn, &ButtonFlat::clicked, this, [=]{
         if (!QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ControlModifier)) {
             WidgetGuiDocument::popupViewMenu(menu, menuBtn, container);
@@ -533,6 +658,51 @@ void WidgetGuiDocument::layoutViewControls()
     };
 
     m_widgetBtns->move(fnGetViewControlsPos());
+    this->updateCubeControls();
+}
+
+void WidgetGuiDocument::updateCubeControls(bool dragging)
+{
+    const auto corner = m_guiDoc->viewTrihedronCorner();
+    const bool right = corner == Aspect_TOTP_RIGHT_UPPER || corner == Aspect_TOTP_RIGHT_LOWER;
+    const bool lower = corner == Aspect_TOTP_LEFT_LOWER || corner == Aspect_TOTP_RIGHT_LOWER;
+    const int offset = GuiDocument::ViewCubeOffset;
+    const QPoint center(right ? width() - offset : offset, lower ? height() - offset : offset);
+    const QPoint delta = mapFromGlobal(QCursor::pos()) - center;
+    const bool hovered = underMouse() && std::abs(delta.x()) < offset && std::abs(delta.y()) < offset;
+    const auto camera = m_guiDoc->v3dView()->Camera();
+    const gp_Dir dir = camera->Direction();
+    const bool faceOn = std::abs(dir.X()) > 1. - 1e-9 || std::abs(dir.Y()) > 1. - 1e-9
+                     || std::abs(dir.Z()) > 1. - 1e-9;
+    const bool showCube = hovered
+        && m_guiDoc->viewTrihedronMode() == GuiDocument::ViewTrihedronMode::AisViewCube
+        && width() >= 2 * offset && height() >= 2 * offset;
+    if (!showCube) {
+        for (const auto& control : m_cubeControls)
+            control.button->fadeTo(false);
+        return;
+    }
+
+    // Project a face edge into screen coordinates. Quarter turns permute the four arrows.
+    const gp_Dir edge = std::abs(dir.Z()) > .5 ? gp::DY() : gp::DZ();
+    const gp_Dir up = camera->Up();
+    const double angle = std::remainder(std::atan2(edge.Dot(dir.Crossed(up)), edge.Dot(up)), M_PI_2);
+    QTransform rotation;
+    rotation.rotateRadians(angle);
+    for (const auto& control : m_cubeControls) {
+        auto button = control.button;
+        if (button->requiresFace && (!faceOn || dragging)) {
+            button->fadeTo(false);
+            continue;
+        }
+        if (button->followsFace && button->angle != angle) {
+            button->angle = angle;
+            button->update();
+        }
+        const QPoint pos = button->followsFace ? rotation.map(control.offset) : control.offset;
+        button->move(center + pos - QPoint(button->width() / 2, button->height() / 2));
+        button->fadeTo(!button->geometry().intersects(viewControlsRect()));
+    }
 }
 
 } // namespace Vexo
