@@ -778,14 +778,13 @@ void GuiDocument::configureViewCubeSizes()
 {
     const int viewCubePxSize = 64;
     const int viewCubePxFontHeight = 12;
-    const int viewCubePxOffsetXY = 90;
 
 #if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 4, 0)
     auto viewCube = OccHandle<AIS_ViewCube>::DownCast(m_aisViewCube);
     if (viewCube) {
         viewCube->SetSize(viewCubePxSize * m_devicePixelRatio, true/*adaptOtherParams*/);
         viewCube->SetFontHeight(viewCubePxFontHeight * m_devicePixelRatio);
-        const int offsetXY = std::lround(viewCubePxOffsetXY * m_devicePixelRatio);
+        const int offsetXY = std::lround(ViewCubeOffset * m_devicePixelRatio);
         viewCube->SetTransformPersistence(
             new Graphic3d_TransformPers(
                 Graphic3d_TMF_TriedronPers,

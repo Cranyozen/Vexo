@@ -133,6 +133,7 @@ public:
     Aspect_TypeOfTriedronPosition viewTrihedronCorner() const { return m_viewTrihedronCorner; }
     void setViewTrihedronCorner(Aspect_TypeOfTriedronPosition corner);
 
+    static constexpr int ViewCubeOffset = 90;
     int aisViewCubeBoundingSize() const;
     static bool isAisViewCubeObject(const GraphicsObjectPtr& gfxObject);
 

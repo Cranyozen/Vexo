@@ -32,9 +32,6 @@ public:
 
     static void addTool(std::unique_ptr<IMeasureTool> tool);
 
-signals:
-    void sizeAdjustmentRequested();
-
 private:
     void resetPicking();
     void activatePicking(const GraphicsObjectPtr& object);
