@@ -16,6 +16,11 @@ QHeaderView::section {background:#20262e;color:#a5b3c4;border:0;padding:5px;}
 QSplitter::handle {background:#303640;}
 QToolButton {border:none;padding:4px;border-radius:5px;background:transparent;}
 QPushButton,QLineEdit,QSpinBox,QDoubleSpinBox,QComboBox {background:#282f39;border:1px solid #39424e;border-radius:5px;padding:5px;}
+Vexo--WidgetMeasure QComboBox,#button_ClearMeasure {padding:3px 6px;}
+QCheckBox#check_ShowXYZ {spacing:7px;padding:2px 0;}
+QCheckBox#check_ShowXYZ::indicator {width:14px;height:14px;border:1px solid #aab6c5;border-radius:3px;background:#282f39;}
+QCheckBox#check_ShowXYZ::indicator:checked {background:#174541;border-color:#60dac2;image:url(:/images/menu/checked.svg);}
+QCheckBox#check_ShowXYZ::indicator:hover,QCheckBox#check_ShowXYZ::indicator:focus {border-color:#95efda;background:#24534f;}
 QToolButton:hover,QMenuBar::item:selected,QMenu::item:selected,QPushButton:hover,QTreeView::item:hover {background:#303944;color:white;}
 QToolButton:checked,QPushButton:pressed {background:#24534f;color:#87ffdf;}
 QToolTip {background:#101319;color:white;border:1px solid #404952;padding:5px;}

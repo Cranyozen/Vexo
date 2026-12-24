@@ -30,9 +30,6 @@ public:
 
     static void addTool(std::unique_ptr<IMeasureTool> tool);
 
-signals:
-    void sizeAdjustmentRequested();
-
 private:
     void onMeasureTypeChanged(int id);
     void onMeasureUnitsChanged();

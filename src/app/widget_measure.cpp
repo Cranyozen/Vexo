@@ -176,7 +176,6 @@ WidgetMeasure::WidgetMeasure(GuiDocument* guiDoc, QWidget* parent)
     );
 
     this->onMeasureTypeChanged(m_ui->combo_MeasureType->currentIndex());
-    this->updateMessagePanel();
 }
 
 WidgetMeasure::~WidgetMeasure()
@@ -343,6 +342,7 @@ void WidgetMeasure::onMeasureTypeChanged(int id)
         }
     });
     gfxScene->redraw();
+    this->updateMessagePanel();
 }
 
 void WidgetMeasure::onMeasureUnitsChanged()
@@ -560,7 +560,7 @@ void WidgetMeasure::updateMessagePanel()
     // Error message takes precedence
     if (!m_errorMessage.isEmpty() || m_vecMeasureDisplay.empty()) {
         auto labelMessage = new QLabel(m_ui->widget_Message);
-        labelMessage->setContentsMargins(m_ui->layout_Main->contentsMargins());
+        labelMessage->setContentsMargins(6, 4, 6, 4);
         m_ui->layout_Message->addWidget(labelMessage);
         const auto msgTextColorRole =
                 m_errorMessage.isEmpty() ?
@@ -571,7 +571,7 @@ void WidgetMeasure::updateMessagePanel()
                     Theme::Color::MessageIndicator_InfoBackground :
                     Theme::Color::MessageIndicator_ErrorBackground;
         labelMessage->setStyleSheet(
-                    QString("QLabel { color: %1; background-color: %2 }")
+                    QString("QLabel { color: %1; background-color: %2; border-radius: 4px }")
                     .arg(vexoTheme()->color(msgTextColorRole).name(),
                          vexoTheme()->color(msgBackgroundColorRole).name())
         );
@@ -608,7 +608,6 @@ void WidgetMeasure::updateMessagePanel()
     if (isAutoMeasure() && m_vecSelectedOwner.size() < 2)
         m_ui->layout_Message->addWidget(new QLabel(measureLabel(
             "Shift + click to add a second entity", "按住 Shift 点击第二个元素", "Maj + clic pour ajouter un élément")));
-    emit this->sizeAdjustmentRequested();
 }
 
 void WidgetMeasure::eraseMeasureDisplay(const IMeasureDisplay* measure)

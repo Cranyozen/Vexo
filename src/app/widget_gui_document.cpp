@@ -331,11 +331,8 @@ void WidgetGuiDocument::toggleWidgetMeasure(bool on)
     if (!m_widgetMeasure && on) {
         m_widgetMeasure = new WidgetMeasure(m_guiDoc);
         auto container = this->createWidgetPanelContainer(m_widgetMeasure);
-        QObject::connect(
-            m_widgetMeasure, &WidgetMeasure::sizeAdjustmentRequested,
-            container, [=]{ adjustWidgetSize(m_widgetMeasure); },
-            Qt::QueuedConnection
-        );
+        // Follow the current rows and results, including changes after the panel is shown.
+        container->layout()->setSizeConstraint(QLayout::SetFixedSize);
     }
 
     if (m_widgetMeasure)
