@@ -11,6 +11,7 @@
 #include "../gui/v3d_view_camera_animation.h"
 #include "../qtbackend/qt_animation_backend.h"
 #include "button_flat.h"
+#include "app_module.h"
 #include "theme.h"
 #include "bar_icons.h"
 #include "widget_clip_planes.h"
@@ -23,11 +24,13 @@
 
 #include <QtCore/QVariantAnimation>
 #include <QtGui/QPainter>
-#include <QtGui/QCursor>
+#include <QtGui/QHoverEvent>
 #include <QtGui/QGuiApplication>
 #include <QtWidgets/QBoxLayout>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QToolButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <V3d_View.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Trsf.hxx>
@@ -92,20 +95,62 @@ namespace {
 // Provides an overlay widget to be used within 3D view
 class PanelView3d : public QWidget {
 public:
-    using QWidget::QWidget; // Inherit QWidget constructors
+    explicit PanelView3d(WidgetGuiDocument* owner) : QWidget(owner), m_owner(owner) {}
+
+    void enableScrolling()
+    {
+        m_scroll = new QScrollArea(m_owner);
+        m_scroll->setFrameShape(QFrame::NoFrame);
+        m_scroll->setAutoFillBackground(false);
+        m_scroll->viewport()->setAutoFillBackground(false);
+        m_scroll->setWidget(this);
+        setAutoFillBackground(false);
+        layout()->setSizeConstraint(QLayout::SetFixedSize);
+        m_scroll->show();
+    }
+
+    void place(const QPoint& pos)
+    {
+        m_scroll->move(pos);
+        fitViewport();
+    }
+
+    void setPanelVisible(bool visible) { m_scroll->setVisible(visible); }
 
 protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QWidget::resizeEvent(event);
+        if (m_scroll)
+            fitViewport();
+    }
+
     void paintEvent(QPaintEvent*) override
     {
         QPainter painter(this);
         const QRect frame = this->frameGeometry();
         const QRect surface(0, 0, frame.width(), frame.height());
-        auto widgetGuiDocument = static_cast<const WidgetGuiDocument*>(this->parentWidget());
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(QColor("#414955"));
-        painter.setBrush(widgetGuiDocument->panelBackgroundColor());
+        painter.setBrush(m_owner->panelBackgroundColor());
         painter.drawRoundedRect(surface.adjusted(0,0,-1,-1),9,9);
-    }    
+    }
+
+private:
+    void fitViewport()
+    {
+        const QSize available = (m_owner->size() - QSize(m_scroll->x()+8, m_scroll->y()+8))
+                .expandedTo(QSize(1,1));
+        QSize target = size();
+        if (target.height() > available.height())
+            target.rwidth() += m_scroll->verticalScrollBar()->sizeHint().width();
+        if (target.width() > available.width())
+            target.rheight() += m_scroll->horizontalScrollBar()->sizeHint().height();
+        m_scroll->resize(target.boundedTo(available));
+    }
+
+    WidgetGuiDocument* m_owner;
+    QScrollArea* m_scroll = nullptr;
 };
 
 // Provides style to redefine icon size of menu items
@@ -246,7 +291,16 @@ bool WidgetGuiDocument::event(QEvent* ev)
 {
     const bool handled = QWidget::event(ev);
     if (m_widgetBtns && (ev->type() == QEvent::HoverMove || ev->type() == QEvent::HoverEnter
-                         || ev->type() == QEvent::HoverLeave)) {
+                         || ev->type() == QEvent::HoverLeave || ev->type() == QEvent::Hide)) {
+        if (ev->type() == QEvent::HoverLeave || ev->type() == QEvent::Hide)
+            m_hoverPosition = QPoint(-1, -1);
+        else {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            m_hoverPosition = static_cast<QHoverEvent*>(ev)->position().toPoint();
+#else
+            m_hoverPosition = static_cast<QHoverEvent*>(ev)->pos();
+#endif
+        }
         this->updateCubeControls(m_controller->currentDynamicAction() == V3dViewController::DynamicAction::Rotation);
     }
     if (ev->type() == QEvent::ScreenChangeInternal && m_guiDoc && m_widgetBtns) {
@@ -268,6 +322,10 @@ QWidget* WidgetGuiDocument::createWidgetPanelContainer(QWidget* widgetContents)
 {
     auto panel = new PanelView3d(this);
     QtWidgetsUtils::addContentsWidget(panel, widgetContents);
+    if (m_widgetBtns) {
+        panel->layout()->setContentsMargins(6, 6, 6, 6);
+        panel->enableScrolling();
+    }
     panel->show();
     panel->adjustSize();
     return panel;
@@ -277,7 +335,7 @@ void WidgetGuiDocument::updageWidgetPanelControls(QWidget* panelWidget, ButtonFl
 {
     this->exclusiveButtonCheck(btnPanel);
     if (panelWidget) {
-        panelWidget->parentWidget()->setVisible(btnPanel->isChecked());
+        static_cast<PanelView3d*>(panelWidget->parentWidget())->setPanelVisible(btnPanel->isChecked());
         this->layoutWidgetPanel(panelWidget);
     }
 }
@@ -336,9 +394,7 @@ void WidgetGuiDocument::toggleWidgetMeasure(bool on)
 {
     if (!m_widgetMeasure && on) {
         m_widgetMeasure = new WidgetMeasure(m_guiDoc);
-        auto container = this->createWidgetPanelContainer(m_widgetMeasure);
-        // Follow the current rows and results, including changes after the panel is shown.
-        container->layout()->setSizeConstraint(QLayout::SetFixedSize);
+        this->createWidgetPanelContainer(m_widgetMeasure);
     }
 
     if (m_widgetMeasure)
@@ -366,7 +422,7 @@ void WidgetGuiDocument::layoutWidgetPanel(QWidget* panel)
     if (widget) {
         const QRect ctrlRect = this->viewControlsRect();
         const int margin = Internal_widgetMargin;
-        widget->move(ctrlRect.left(), ctrlRect.bottom() + margin);
+        static_cast<PanelView3d*>(widget)->place(QPoint(ctrlRect.left(), ctrlRect.bottom() + margin));
     }
 }
 
@@ -420,6 +476,8 @@ ButtonFlat* WidgetGuiDocument::createViewBtn(QWidget* parent, Theme::Icon icon, 
     btn->setIconSize(BarIcons::size);
     btn->setFixedSize(QSize{40, 40});
     btn->setToolTip(tooltip);
+    btn->setAccessibleName(tooltip);
+    btn->setCursor(Qt::PointingHandCursor);
     return btn;
 }
 
@@ -470,6 +528,12 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
     auto menuBtn = this->createViewBtn(container, Theme::Icon::View3dIso, QString{});
     container->layout()->addWidget(menuBtn);
     menuBtn->setToolTip(strTemplateTooltip.arg(btnCreationData[0].text));
+    const auto lang = AppModule::get()->languageCode();
+    const auto label = [lang](const char* zh, const char* fr, const QString& fallback) {
+        return lang == "zh" ? QString::fromUtf8(zh) : lang == "fr" ? QString::fromUtf8(fr) : fallback;
+    };
+    const auto viewsLabel = label("标准视图", "Vues standard", tr("Views"));
+    menuBtn->setAccessibleName(viewsLabel);
     menuBtn->setData(static_cast<int>(btnCreationData[0].proj));
     auto menu = this->createViewMenu(menuBtn);
 
@@ -533,13 +597,13 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
             });
         });
     };
-    addRotation(0, -49, "up", tr("Rotate up 90°"), Axis::Right, -1);
-    addRotation(0, 49, "down", tr("Rotate down 90°"), Axis::Right, 1);
-    addRotation(-49, 0, "left", tr("Rotate left 90°"), Axis::Up, -1);
-    addRotation(49, 0, "right", tr("Rotate right 90°"), Axis::Up, 1);
-    addRotation(-36, 67, "ccw", tr("Rotate counterclockwise 90°"), Axis::Forward, 1);
-    addRotation(-67, 36, "cw", tr("Rotate clockwise 90°"), Axis::Forward, -1);
-    auto views = addButton(68, 68, "menu", tr("Views"));
+    addRotation(0, -49, "up", label("向上旋转 90°", "Tourner de 90° vers le haut", tr("Rotate up 90°")), Axis::Right, -1);
+    addRotation(0, 49, "down", label("向下旋转 90°", "Tourner de 90° vers le bas", tr("Rotate down 90°")), Axis::Right, 1);
+    addRotation(-49, 0, "left", label("向左旋转 90°", "Tourner de 90° à gauche", tr("Rotate left 90°")), Axis::Up, -1);
+    addRotation(49, 0, "right", label("向右旋转 90°", "Tourner de 90° à droite", tr("Rotate right 90°")), Axis::Up, 1);
+    addRotation(-36, 67, "ccw", label("逆时针旋转 90°", "Tourner de 90° en sens antihoraire", tr("Rotate counterclockwise 90°")), Axis::Forward, 1);
+    addRotation(-67, 36, "cw", label("顺时针旋转 90°", "Tourner de 90° en sens horaire", tr("Rotate clockwise 90°")), Axis::Forward, -1);
+    auto views = addButton(68, 68, "menu", viewsLabel);
     connect(views, &QToolButton::clicked, this, [views, menu] {
         menu->popup(views->mapToGlobal(views->rect().bottomLeft()));
     });
@@ -560,6 +624,7 @@ void WidgetGuiDocument::createMenuItemVisibility(QWidget* container)
     auto menuBtn = this->createViewBtn(container, Theme::Icon::VisibilityMenu, QString{});
     container->layout()->addWidget(menuBtn);
     menuBtn->setToolTip(tr("Show/hide items"));
+    menuBtn->setAccessibleName(menuBtn->toolTip());
     auto menu = this->createViewMenu(menuBtn);
 
     // Helper function to make addition of QMenu actions more straightforward
@@ -671,8 +736,8 @@ void WidgetGuiDocument::updateCubeControls(bool dragging)
     const bool lower = corner == Aspect_TOTP_LEFT_LOWER || corner == Aspect_TOTP_RIGHT_LOWER;
     const int offset = GuiDocument::ViewCubeOffset;
     const QPoint center(right ? width() - offset : offset, lower ? height() - offset : offset);
-    const QPoint delta = mapFromGlobal(QCursor::pos()) - center;
-    const bool hovered = underMouse() && std::abs(delta.x()) < offset && std::abs(delta.y()) < offset;
+    const QPoint delta = m_hoverPosition - center;
+    const bool hovered = std::abs(delta.x()) < offset && std::abs(delta.y()) < offset;
     const auto camera = m_guiDoc->v3dView()->Camera();
     const gp_Dir dir = camera->Direction();
     const bool faceOn = std::abs(dir.X()) > 1. - 1e-9 || std::abs(dir.Y()) > 1. - 1e-9

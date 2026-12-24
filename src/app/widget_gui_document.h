@@ -72,6 +72,7 @@ private:
     QWidget* m_widgetBtns = nullptr;
     struct CubeControl { CubeButton* button; QPoint offset; };
     QList<CubeControl> m_cubeControls;
+    QPoint m_hoverPosition{-1, -1};
     WidgetOccViewController* m_controller = nullptr;
     WidgetClipPlanes* m_widgetClipPlanes = nullptr;
     WidgetExplodeAssembly* m_widgetExplodeAsm = nullptr;

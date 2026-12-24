@@ -122,6 +122,32 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 #zoomGroup QToolButton { min-width: 22px; padding: 4px; font-size: 10pt; }
 Vexo--WidgetMeasure QComboBox,#button_ClearMeasure {padding:3px 6px;}
 QCheckBox#check_ShowXYZ {spacing:7px;padding:2px 0;}
-QCheckBox#check_ShowXYZ::indicator {width:14px;height:14px;border:1px solid #aab6c5;border-radius:3px;background:#282f39;}
-QCheckBox#check_ShowXYZ::indicator:checked {background:#174541;border-color:#60dac2;image:url(:/images/menu/checked.svg);}
-QCheckBox#check_ShowXYZ::indicator:hover,QCheckBox#check_ShowXYZ::indicator:focus {border-color:#95efda;background:#24534f;}
+QCheckBox::indicator, QTableView::indicator, QTreeView::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #8fa2b7;
+    border-radius: 3px;
+    background: #202935;
+}
+QCheckBox::indicator:checked, QTableView::indicator:checked, QTreeView::indicator:checked {
+    background: #174541;
+    border-color: #60dac2;
+    image: url(:/images/menu/checked.svg);
+}
+QCheckBox::indicator:indeterminate, QTreeView::indicator:indeterminate, QTableView::indicator:indeterminate {
+    background: #54a799;
+}
+QCheckBox::indicator:hover, QCheckBox::indicator:focus { border-color: #95efda; background: #24534f; }
+QCheckBox::indicator:disabled { background: #242a33; border-color: #536071; }
+QComboBox::drop-down { width: 20px; border: none; }
+QComboBox::down-arrow, QAbstractSpinBox::down-arrow { image: url(:/images/menu/step-down.svg); width: 10px; height: 7px; }
+QAbstractSpinBox::up-arrow { image: url(:/images/menu/step-up.svg); width: 10px; height: 7px; }
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { width: 18px; border: none; }
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: #345251; }
+QSlider::groove:horizontal { background: #414f5f; height: 4px; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #54bdaa; border-radius: 2px; }
+QSlider::handle:horizontal { background: #b2e7dc; width: 12px; margin: -4px 0; border-radius: 6px; }
+QSlider::handle:horizontal:hover { background: #70ffe1; }
+QSlider::handle:horizontal:disabled, QSlider::sub-page:horizontal:disabled { background: #536172; }
+#listView_OpenedDocuments::item { padding: 7px 6px; border-radius: 4px; }
+#treeWidget_Browser::item { min-height: 24px; }

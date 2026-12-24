@@ -134,6 +134,8 @@
         <file>menu/document.svg</file>
         <file>menu/clear.svg</file>
         <file>menu/checked.svg</file>
+        <file>menu/step-up.svg</file>
+        <file>menu/step-down.svg</file>
         <file>toolbar/Expand.svg</file>
         <file>toolbar/Grid.svg</file>
         <file>toolbar/ClipPlane.svg</file>
