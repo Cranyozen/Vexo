@@ -4,6 +4,17 @@
 ****************************************************************************/
 
 #include "commands_file.h"
+#include "step_cache.h"
+#include <QTimer>
+#ifdef VEXO_BENCHMARK
+#include <thread>
+#include <chrono>
+#include "../gui/v3d_view_controller.h"
+#include <QTimer>
+#include <QFile>
+#include <Aspect_Window.hxx>
+#include <Graphic3d_CView.hxx>
+#endif
 #include <QApplication>
 #include "../base/application.h"
 #include "../base/io_system.h"
@@ -197,19 +208,107 @@ void FileCommandTools::openDocumentsFromList(IAppContext* context, gsl::span<con
             const TaskId taskId = context->taskMgr()->newTask([=](TaskProgress* progress) {
                 QElapsedTimer chrono;
                 chrono.start();
-                const bool okImport =
+                const auto doc = app->findDocumentByIdentifier(newDocId);
+#ifdef VEXO_BENCHMARK
+                if (qEnvironmentVariableIsSet("VEXO_BENCH_ABORT_AFTER_MS")) {
+                    const int delay = qEnvironmentVariableIntValue("VEXO_BENCH_ABORT_AFTER_MS");
+                    std::thread([=] {
+                        QElapsedTimer t;
+                        t.start();
+                        QFile log(qEnvironmentVariable("VEXO_BENCH_LOG"));
+                        log.open(QIODevice::Append);
+                        while (t.elapsed() < delay) {
+                            std::this_thread::sleep_for(std::chrono::seconds(5));
+                            log.write(fmt::format("t={} progress={:.1f}\n", t.elapsed(), context->taskMgr()->progress(progress->taskId())).c_str());
+                            log.flush();
+                        }
+                        QElapsedTimer r;
+                        r.start();
+                        context->taskMgr()->requestAbort(progress->taskId());
+                        while (!context->taskMgr()->waitForDone(progress->taskId(), 50)) {}
+                        log.write(fmt::format("abort_response={}\n", r.elapsed()).c_str());
+                        log.flush();
+                        std::_Exit(0);
+                    }).detach();
+                }
+#endif
+                StepCache cache(fp, appModule, progress);
+                const bool hit = !TaskProgress::isAbortRequested(progress) && cache.restore(doc, app);
+                bool standalone = false;
+                const bool okImport = hit || (!TaskProgress::isAbortRequested(progress) &&
                     appModule->ioSystem()->importInDocument()
-                        .targetDocument(app->findDocumentByIdentifier(newDocId))
+                        .afterSingleTransfer([&](const IO::Reader& reader) {
+                            const auto step = dynamic_cast<const IO::OccStepReader*>(&reader);
+                            standalone = step && !step->hasExternalFiles();
+#ifdef VEXO_BENCHMARK
+                            if (qEnvironmentVariableIsSet("VEXO_BENCH_LOG")) {
+                                QFile f(qEnvironmentVariable("VEXO_BENCH_LOG"));
+                                if (f.open(QIODevice::Append))
+                                    f.write(fmt::format("transfer={} standalone={}\n", chrono.elapsed(), standalone).c_str());
+                            }
+#endif
+                        })
+                        .targetDocument(doc)
                         .withFilepath(fp)
                         .withParametersProvider(appModule)
-                        .withEntityPostProcess([appModule](TDF_Label labelEntity, TaskProgress* progress) {
+                        .withEntityPostProcess([&](TDF_Label labelEntity, TaskProgress* progress) {
                             appModule->computeBRepMesh(labelEntity, progress);
+                        })
+                        .beforePublishingEntities([&] {
+                            if (standalone && !TaskProgress::isAbortRequested(progress))
+                                cache.save(doc);
                         })
                         .withEntityPostProcessRequiredIf(&IO::formatProvidesBRep)
                         .withEntityPostProcessInfoProgress(20, Command::textIdTr("Mesh BRep shapes"))
                         .withMessenger(appModule)
                         .withTaskProgress(progress)
-                    .execute();
+                    .execute());
+                if (TaskProgress::isAbortRequested(progress)) {
+                    // Discard the partially loaded document from the GUI thread
+                    QTimer::singleShot(0, qApp, [=] {
+                        if (!app->findDocumentByIdentifier(newDocId).IsNull())
+                            FileCommandTools::closeDocument(context, newDocId);
+                    });
+                    return;
+                }
+#ifdef VEXO_BENCHMARK
+                if (qEnvironmentVariableIsSet("VEXO_BENCH_LOG")) {
+                    const auto ms = chrono.elapsed();
+                    QTimer::singleShot(0, qApp, [=] {
+                        QFile log(qEnvironmentVariable("VEXO_BENCH_LOG"));
+                        log.open(QIODevice::Append);
+                        log.write(hit ? "hit\n" : "miss\n");
+                        if (!okImport) std::_Exit(3);
+                        auto view = context->guiApp()->findGuiDocument(app->findDocumentByIdentifier(newDocId))->v3dView();
+                        int w,h;
+                        view->Window()->Size(w,h);
+                        view->FitAll();
+                        view->Redraw();
+                        log.write(fmt::format("import={} ready={} width={} height={} msaa={} objects={}\n",
+                            ms, chrono.elapsed(), w,h,view->RenderingParams().NbMsaaSamples,
+                            view->View()->NumberOfDisplayedStructures()).c_str());
+                        log.flush();
+                        struct Controller : V3dViewController {
+                            std::unique_ptr<IRubberBand> createRubberBand() override { return {}; }
+                            using V3dViewController::V3dViewController;
+                            using V3dViewController::rotation;
+                            using V3dViewController::stopDynamicAction;
+                        } ctl(view);
+                        ctl.rotation({w/2,h/2});
+                        for (int i=1;i<=33;++i) {
+                            QElapsedTimer timer;
+                            timer.start();
+                            ctl.rotation({w/2+i*5,h/2+i*2});
+                            log.write(fmt::format("{}\n",timer.nsecsElapsed()/1e6).c_str());
+                            log.flush();
+                        }
+                        ctl.stopDynamicAction();
+                        log.write(fmt::format("restored={}\n", view->RenderingParams().NbMsaaSamples).c_str());
+                        log.flush();
+                        std::_Exit(0);
+                    });
+                }
+#endif
                 if (okImport)
                     appModule->emitInfo(fmt::format(Command::textIdTr("Import time: {}ms"), chrono.elapsed()));
             });

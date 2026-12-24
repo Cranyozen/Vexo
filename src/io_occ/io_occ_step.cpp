@@ -21,11 +21,101 @@
 #include <Interface_Static.hxx>
 #include <Interface_Version.hxx>
 #include <STEPCAFControl_Controller.hxx>
+#if OCC_VERSION_HEX >= 0x070900
+#include "../base/document.h"
+#include <Interface_Graph.hxx>
+#include <Interface_EntityIterator.hxx>
+#include <StepVisual_PresentationLayerAssignment.hxx>
+#include <StepVisual_Invisibility.hxx>
+#include <StepBasic_DocumentFile.hxx>
+#include <StepBasic_ExternalSource.hxx>
+#include <TransferBRep.hxx>
+#include <Transfer_TransientProcess.hxx>
+#include <XSControl_TransferReader.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_LayerTool.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
+#include <unordered_map>
+#endif
 #include <fmt/format.h>
 #include <fstream>
 #include <stdexcept>
+#include <cstdlib>
 
 namespace Vexo::IO {
+
+#if OCC_VERSION_HEX >= 0x070900
+namespace {
+using Layers = std::vector<Handle(StepVisual_PresentationLayerAssignment)>;
+
+Layers largeStepLayers(const Handle(XSControl_WorkSession)& session)
+{
+    const auto model = session->Model();
+    if (model.IsNull() || model->NbEntities() < 1000000) return {};
+    Layers result;
+    size_t count = 0;
+    for (int i = 1; i <= model->NbEntities(); ++i) {
+        const auto& entity = model->Value(i);
+        if (!entity) continue;
+        if (entity->IsKind(STANDARD_TYPE(StepBasic_DocumentFile))
+                || entity->IsKind(STANDARD_TYPE(StepBasic_ExternalSource)))
+            return {};
+        auto layer = Handle(StepVisual_PresentationLayerAssignment)::DownCast(entity);
+        if (layer && layer->AssignedItems() && layer->Name()) {
+            count += layer->NbAssignedItems();
+            result.push_back(layer);
+        }
+    }
+    if (count < 10000) return {};
+    return result;
+}
+
+// Match STEPCAF layer order and visibility. For unlocated subshapes try the
+// XCAF index first, retaining the normal instance search for placed geometry.
+void attachStepLayers(const Layers& layers, const Handle(XSControl_WorkSession)& session,
+                      const DocumentPtr& doc, TaskProgress* progress)
+{
+    auto shapes = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+    auto tool = XCAFDoc_DocumentTool::LayerTool(doc->Main());
+    const auto process = session->TransferReader()->TransientProcess();
+    // Large exports often repeat the same faces on hundreds of layers. The
+    // transfer graph is immutable here, including unsuccessful translations.
+    std::unordered_map<const Standard_Transient*, TDF_Label> resolved;
+    for (const auto& layer : layers) {
+        if (TaskProgress::isAbortRequested(progress)) return;
+        bool visible = true;
+        auto refs = session->Graph().Sharings(layer);
+        for (refs.Start(); refs.More(); refs.Next()) {
+            if (refs.Value()->IsKind(STANDARD_TYPE(StepVisual_Invisibility))) {
+                visible = false;
+                break;
+            }
+        }
+        TDF_Label group;
+        for (int i = 1; i <= layer->NbAssignedItems(); ++i) {
+            if ((i & 4095) == 0 && TaskProgress::isAbortRequested(progress)) return;
+            const auto item = layer->AssignedItemsValue(i).Value();
+            if (!item) continue;
+            const auto [entry, inserted] = resolved.try_emplace(item.get());
+            if (inserted) {
+                const auto shape = TransferBRep::ShapeResult(process, item);
+                if (shape.IsNull()) continue;
+                TDF_Label target;
+                if ((shape.Location().IsIdentity() && shapes->SearchUsingMap(shape, target, false, true))
+                        || shapes->Search(shape, target, true, true, true))
+                    entry->second = target;
+            }
+            const auto& label = entry->second;
+            if (label.IsNull()) continue;
+            if (group.IsNull())
+                group = tool->AddLayer(TCollection_ExtendedString(layer->Name()->String()), visible);
+            tool->SetLayer(label, group);
+        }
+        if (!group.IsNull()) tool->SetVisibility(group, visible);
+    }
+}
+}
+#endif
 
 class OccStepReader::Properties : public PropertyGroup {
     VEXO_DECLARE_TEXT_ID_FUNCTIONS(Vexo::IO::OccStepReader::Properties)
@@ -132,9 +222,10 @@ OccStepReader::OccStepReader()
     VexoIO_CafGlobalScopedLock(cafLock);
     m_reader = new(&m_readerStorage) STEPCAFControl_Reader();
     STEPCAFControl_Controller::Init();
-    m_reader->SetColorMode(true);
+    const bool presentation = std::getenv("VEXO_FAST_STEP") == nullptr;
+    m_reader->SetColorMode(presentation);
     m_reader->SetNameMode(true);
-    m_reader->SetLayerMode(true);
+    m_reader->SetLayerMode(presentation && std::getenv("VEXO_STEP_NO_LAYERS") == nullptr);
     m_reader->SetPropsMode(true);
     m_reader->SetGDTMode(true);
     m_reader->SetMatMode(true);
@@ -168,6 +259,20 @@ TDF_LabelSequence OccStepReader::transfer(DocumentPtr doc, TaskProgress* progres
     VexoIO_CafGlobalScopedLock(cafLock);
     OccStaticVariablesRollback rollback;
     this->changeStaticVariables(&rollback);
+#if OCC_VERSION_HEX >= 0x070900
+    if (m_reader->GetLayerMode() && doc->xcaf().topLevelFreeShapes().IsEmpty()) {
+        const auto session = m_reader->Reader().WS();
+        auto layers = largeStepLayers(session);
+        if (!layers.empty()) {
+            m_reader->SetLayerMode(false);
+            auto restore = gsl::finally([&] { m_reader->SetLayerMode(true); });
+            auto labels = Private::cafTransfer(*m_reader, doc, progress);
+            if (!labels.IsEmpty())
+                attachStepLayers(layers, session, doc, progress);
+            return labels;
+        }
+    }
+#endif
     return Private::cafTransfer(*m_reader, doc, progress);
 }
 

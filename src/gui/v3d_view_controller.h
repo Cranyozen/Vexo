@@ -92,6 +92,8 @@ protected:
 private:
     OccHandle<V3d_View> m_view;
     DynamicAction m_dynamicAction = DynamicAction::None;
+    int m_savedSamples = -1;
+    double m_savedCullingSize = 0;
     std::unique_ptr<IRubberBand> m_rubberBand;
     double m_instantZoomFactor = 5.;
     OccHandle<Graphic3d_Camera> m_cameraBackup;

@@ -14,6 +14,7 @@
 #include "theme.h"
 
 #include <QtCore/QTimer>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QtDebug>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QProgressBar>
@@ -37,9 +38,28 @@ public:
     void stopUnboundedProgressTimer();
     bool hasUnboundedProgressTimer() const;
 
+    // Elapsed time shows the task is alive even when native code reports no progress
+    void setBaseText(const QString& text)
+    {
+        m_baseText = text;
+        refreshLabel();
+    }
+
     static const char TaskIdProp[];
 
 private:
+    void refreshLabel()
+    {
+        const qint64 secs = m_clock.elapsed() / 1000;
+        QString text = m_baseText;
+        if (secs >= 3)
+            text += QString(" (%1:%2)").arg(secs / 60).arg(secs % 60, 2, 10, QLatin1Char('0'));
+        m_label->setText(text);
+    }
+
+    QString m_baseText;
+    QElapsedTimer m_clock;
+    QTimer* m_clockTimer = nullptr;
     void onUnboundedProgressTimeout();
 
     QTimer* m_unboundedProgressTimer = nullptr;
@@ -71,6 +91,10 @@ DialogTaskManager::TaskWidget::TaskWidget(QWidget* parent)
     mainLayout->addLayout(progressLayout);
     mainLayout->setSpacing(0);
     this->setLayout(mainLayout);
+    m_clock.start();
+    m_clockTimer = new QTimer(this);
+    QObject::connect(m_clockTimer, &QTimer::timeout, this, [this] { refreshLabel(); });
+    m_clockTimer->start(1000);
 }
 
 void DialogTaskManager::TaskWidget::createUnboundedProgressTimer()
@@ -163,7 +187,8 @@ void DialogTaskManager::onTaskEnded(TaskId taskId)
 
     m_ui->contentsLayout->removeWidget(widget);
     m_taskIdToWidget.erase(taskId);
-    delete widget;
+    widget->hide();
+    widget->deleteLater();
 
     if (m_taskIdToWidget.empty()) {
         m_visibilityTimer.stop();
@@ -205,7 +230,7 @@ void DialogTaskManager::onTaskProgressStep(TaskId taskId, std::string_view name)
         QStringUtils::append(&text, to_QString(name), locale);
     }
 
-    widget->m_label->setText(text);
+    widget->setBaseText(text);
 }
 
 void DialogTaskManager::interruptTask()
@@ -214,6 +239,8 @@ void DialogTaskManager::interruptTask()
     if (interruptBtn && interruptBtn->dynamicPropertyNames().contains(TaskWidget::TaskIdProp)) {
         const quint64 taskId = interruptBtn->property(TaskWidget::TaskIdProp).toULongLong();
         m_taskMgr->requestAbort(taskId);
+        // Native readers can take a while to notice the request: don't keep the user waiting
+        this->onTaskEnded(TaskId(taskId));
     }
 }
 

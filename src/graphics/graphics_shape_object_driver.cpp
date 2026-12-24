@@ -85,7 +85,8 @@ void GraphicsShapeObjectDriver::applyDisplayMode(GraphicsObjectPtr object, Enume
 
     auto fnSetViewComputedMode = [=](bool on) {
         for (auto it = context->CurrentViewer()->DefinedViewIterator(); it.More(); it.Next())
-            it.Value()->SetComputedMode(on);
+            if (it.Value()->ComputedMode() != on)
+                it.Value()->SetComputedMode(on);
     };
 
     if (mode == DisplayMode_HiddenLineRemoval) {

@@ -54,6 +54,7 @@ public:
     TDF_LabelSequence topLevelFreeShapes() const;
     static TDF_LabelSequence shapeComponents(const TDF_Label& lbl);
     static TDF_LabelSequence shapeSubs(const TDF_Label& lbl);
+    static bool hasDenseLayers(const TDF_Label& label);
 
     static TopoDS_Shape shape(const TDF_Label& lbl);
     void setShape(const TDF_Label& label, const TopoDS_Shape& shape);

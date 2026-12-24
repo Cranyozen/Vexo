@@ -187,7 +187,9 @@ void Document::deepExpandCompounds(const TDF_Label& label)
         // Only expand compound|compsolid shapes containing at least one solid
         if (shape.ShapeType() == TopAbs_COMPOUND || shape.ShapeType() == TopAbs_COMPSOLID) {
             TopExp_Explorer explorer(shape, TopAbs_SOLID);
-            if (explorer.More())
+            // Expanding a densely layered compound copies and unlinks every
+            // membership. Keep its original STEP product and subshape labels.
+            if (explorer.More() && !XCaf::hasDenseLayers(label))
                 XCAFDoc_Editor::Expand(this->Main(), label, false/*!recursive*/);
         }
     }
@@ -203,7 +205,8 @@ void Document::addEntityTreeNode(const TDF_Label& label)
     }
 }
 
-void Document::addEntityTreeNodeSequence(const TDF_LabelSequence& seqLabel)
+void Document::addEntityTreeNodeSequence(const TDF_LabelSequence& seqLabel,
+                                         const std::function<void()>& beforePublish)
 {
     std::vector<TreeNodeId> vecTreeNodeId;
     vecTreeNodeId.reserve(seqLabel.Size());
@@ -215,8 +218,17 @@ void Document::addEntityTreeNodeSequence(const TDF_LabelSequence& seqLabel)
         }
     }
 
+    // Finish serializing on the import thread before GUI observers touch the labels.
+    if (beforePublish && !vecTreeNodeId.empty())
+        beforePublish();
     for (TreeNodeId treeNodeId : vecTreeNodeId)
         this->signalEntityAdded.send(treeNodeId);
+}
+
+void Document::publishCachedRoot(const TDF_Label& root)
+{
+    const auto id = m_xcaf.deepBuildAssemblyTree(0, root);
+    signalEntityAdded.send(id);
 }
 
 void Document::destroyEntity(TreeNodeId entityTreeNodeId)

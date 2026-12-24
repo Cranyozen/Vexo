@@ -26,6 +26,7 @@ public:
     OccStepReader(const OccStepReader&) = delete; // Not copyable
     OccStepReader& operator=(const OccStepReader&) = delete; // Not copyable
     ~OccStepReader();
+    bool hasExternalFiles() const { return !m_reader->ExternFiles().IsEmpty(); }
 
     bool readFile(const FilePath& filepath, TaskProgress* progress) override;
     TDF_LabelSequence transfer(DocumentPtr doc, TaskProgress* progress) override;

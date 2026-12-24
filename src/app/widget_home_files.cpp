@@ -91,6 +91,26 @@ public:
 
     void reload()
     {
+        const auto& files = AppModule::get()->properties()->recentFiles.value();
+        if (files == m_cacheRecentFiles)
+            return;
+        // Background repairs replace a preview without changing the row order.
+        if (files.size() == m_cacheRecentFiles.size()
+                && std::equal(files.begin(), files.end(), m_cacheRecentFiles.begin(),
+                              [](const RecentFile& a, const RecentFile& b) {
+                                  return a.filepath == b.filepath;
+                              })) {
+            for (size_t i = 0; i < files.size(); ++i) {
+                if (files[i] == m_cacheRecentFiles[i])
+                    continue;
+                QPixmapCache::remove(filepathTo<QString>(files[i].filepath));
+                m_cacheRecentFiles[i] = files[i];
+                m_storage->m_items[i] = makeItem(files[i]);
+                const auto row = index(int(i), 0);
+                emit dataChanged(row, row);
+            }
+            return;
+        }
         this->beginResetModel();
         this->reloadRecentFiles();
         this->endResetModel();
@@ -104,9 +124,19 @@ private:
         if (m_cacheRecentFiles == listRecentFile)
             return;
 
-        for (const auto& old : m_cacheRecentFiles)
-            QPixmapCache::remove(filepathTo<QString>(old.filepath));
+        for (const auto& old : m_cacheRecentFiles) {
+            if (std::find(listRecentFile.begin(), listRecentFile.end(), old) == listRecentFile.end())
+                QPixmapCache::remove(filepathTo<QString>(old.filepath));
+        }
         m_storage->m_items.clear();
+        for (const auto& file : listRecentFile)
+            m_storage->m_items.push_back(makeItem(file));
+        m_cacheRecentFiles = listRecentFile;
+    }
+
+    static HomeFileItem makeItem(const RecentFile& recentFile)
+    {
+        auto appModule = AppModule::get();
         auto fnToString = [=](const QDateTime& dateTime) {
             const QString strTime = dateTime.time().toString("HH:mm");
             const QDate date = dateTime.date();
@@ -131,7 +161,7 @@ private:
             }
         };
 
-        for (const RecentFile& recentFile : listRecentFile) {
+        {
             HomeFileItem item;
             const auto fi = filepathTo<QFileInfo>(recentFile.filepath);
             item.name = fi.fileName();
@@ -152,10 +182,8 @@ private:
             item.textWrapMode = QTextOption::WrapAtWordBoundaryOrAnywhere;
             item.imageUrl = filepathTo<QString>(recentFile.filepath);
             item.filepath = recentFile.filepath;
-            m_storage->m_items.push_back(std::move(item));
+            return item;
         }
-
-        m_cacheRecentFiles = listRecentFile;
     }
 
     static constexpr const char ImageId_NewDocument[] = "NewDocument_beae5f60-78a5-4b4e-8875-2dcebdbb4c58";

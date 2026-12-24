@@ -7,6 +7,9 @@
 #include "../base/unit_system.h"
 
 #include <V3d_View.hxx>
+#include <Graphic3d_Layer.hxx>
+#include <Graphic3d_CView.hxx>
+#include <gsl/util>
 #include <algorithm>
 #include <cmath>
 
@@ -46,12 +49,38 @@ void V3dViewController::startDynamicAction(DynamicAction dynAction)
         return;
 
     m_dynamicAction = dynAction;
+    if ((dynAction == DynamicAction::Rotation || dynAction == DynamicAction::Panning
+            || dynAction == DynamicAction::Zoom)
+            && m_view->View()->NumberOfDisplayedStructures() >= 500) {
+        auto& params = m_view->ChangeRenderingParams();
+        m_savedSamples = params.NbMsaaSamples;
+        params.NbMsaaSamples = 0;
+#if OCC_VERSION_HEX >= 0x070900
+        // Only the model layer participates. Keep overlays and picking unchanged.
+        auto settings = m_view->View()->Layer(Graphic3d_ZLayerId_Default)->LayerSettings();
+        m_savedCullingSize = settings.CullingSize();
+        if (!settings.HasCullingSize() || m_savedCullingSize < 12.) {
+            settings.SetCullingSize(12.);
+            m_view->View()->SetZLayerSettings(Graphic3d_ZLayerId_Default, settings);
+        }
+#endif
+    }
     this->signalDynamicActionStarted.send(dynAction);
 }
 
 void V3dViewController::stopDynamicAction()
 {
     if (m_dynamicAction != DynamicAction::None) {
+        if (m_savedSamples >= 0) {
+            m_view->ChangeRenderingParams().NbMsaaSamples = m_savedSamples;
+            m_savedSamples = -1;
+#if OCC_VERSION_HEX >= 0x070900
+            auto settings = m_view->View()->Layer(Graphic3d_ZLayerId_Default)->LayerSettings();
+            settings.SetCullingSize(m_savedCullingSize);
+            m_view->View()->SetZLayerSettings(Graphic3d_ZLayerId_Default, settings);
+#endif
+            this->redrawView();
+        }
         this->signalDynamicActionEnded.send(m_dynamicAction);
         m_dynamicAction = DynamicAction::None;
     }
@@ -87,6 +116,8 @@ void V3dViewController::rotation(const Position& currPos)
         m_view->StartRotation(currPos.x, currPos.y);
     }
     else {
+        const bool immediate = m_view->SetImmediateUpdate(false);
+        auto restore = gsl::finally([&] { m_view->SetImmediateUpdate(immediate); });
         m_view->Rotation(currPos.x, currPos.y);
         this->redrawView();
     }
@@ -100,6 +131,8 @@ void V3dViewController::pan(const Position& prevPos, const Position& currPos)
     if (!this->isPanningStarted())
         this->startDynamicAction(DynamicAction::Panning);
 
+    const bool immediate = m_view->SetImmediateUpdate(false);
+    auto restore = gsl::finally([&] { m_view->SetImmediateUpdate(immediate); });
     m_view->Pan(currPos.x - prevPos.x, prevPos.y - currPos.y);
     this->redrawView();
 }
@@ -114,6 +147,8 @@ void V3dViewController::zoom(const Position& prevPos, const Position& currPos)
         m_view->StartZoomAtPoint(currPos.x, currPos.y);
     }
     else {
+        const bool immediate = m_view->SetImmediateUpdate(false);
+        auto restore = gsl::finally([&] { m_view->SetImmediateUpdate(immediate); });
         m_view->Zoom(-prevPos.y, 0, -currPos.y, 0); // Zoom by vertical movement
         this->redrawView();
     }

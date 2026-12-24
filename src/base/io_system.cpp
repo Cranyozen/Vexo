@@ -246,8 +246,11 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
             );
         }
 
-        if (!taskData.reader->readFile(taskData.filepath, &progress))
+        if (!taskData.reader->readFile(taskData.filepath, &progress)) {
+            if (TaskProgress::isAbortRequested(&progress))
+                return false;
             return fnReadFileError(taskData, textIdTr("File read problem"));
+        }
 
         return true;
     };
@@ -259,7 +262,7 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
         TaskProgress progress(taskData.progress, portionSize, textIdTr("Transferring file"));
         if (taskData.reader && !TaskProgress::isAbortRequested(&progress)) {
             taskData.seqTransferredEntity = taskData.reader->transfer(doc, &progress);
-            if (taskData.seqTransferredEntity.IsEmpty())
+            if (taskData.seqTransferredEntity.IsEmpty() && !TaskProgress::isAbortRequested(&progress))
                 fnAddError(taskData, textIdTr("File transfer problem"));
         }
 
@@ -274,6 +277,8 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
         );
         const double subPortionSize = 100. / double(taskData.seqTransferredEntity.Size());
         for (const TDF_Label& labelEntity : taskData.seqTransferredEntity) {
+            if (TaskProgress::isAbortRequested(&progress))
+                break;
             TaskProgress subProgress(&progress, subPortionSize);
             args.entityPostProcess(labelEntity, &subProgress);
         }
@@ -283,7 +288,7 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
         // for() loop. The former function doesn't interleave update of the model tree and emission
         // of "entity added" signal for each entity. This prevents data race to happen on the
         // Document's model tree within slots connected to signal(and living in other threads)
-        doc->addEntityTreeNodeSequence(taskData.seqTransferredEntity);
+        doc->addEntityTreeNodeSequence(taskData.seqTransferredEntity, args.beforePublish);
     };
     auto fnDispatchMessages = [=](TaskData& taskData) {
         const auto strFilepath = taskData.filepath.make_preferred().u8string();
@@ -305,8 +310,14 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
         ok = fnReadFile(taskData);
         if (ok) {
             fnTransfer(taskData);
+            if (args.singleFileTransferred && !taskData.seqTransferredEntity.IsEmpty())
+                args.singleFileTransferred(*taskData.reader);
+            // Release the STEP exchange graph before tessellating large assemblies.
+            if (taskData.fileFormat == Format_STEP)
+                taskData.reader.reset();
             fnPostProcess(taskData);
-            fnAddModelTreeEntities(taskData);
+            if (!TaskProgress::isAbortRequested(rootProgress))
+                fnAddModelTreeEntities(taskData);
         }
 
         fnDispatchMessages(taskData);
