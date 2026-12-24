@@ -85,6 +85,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           install -Dm755 build/vexo build/vexo-conv -t pkg/usr/bin
+          strip --strip-unneeded pkg/usr/bin/vexo pkg/usr/bin/vexo-conv
           install -Dm644 images/appicon_256.png pkg/usr/share/icons/hicolor/256x256/apps/vexo.png
           install -Dm644 LICENSE.txt pkg/usr/share/doc/vexo/copyright
           mkdir -p pkg/usr/share/applications pkg/DEBIAN debian
@@ -108,11 +109,14 @@ jobs:
           Depends: ${deps#shlibs:Depends=}, qt6-qpa-plugins, libqt6svg6, occt-misc
           Description: Vexo 3D CAD viewer and converter
           EOF
-          dpkg-deb --root-owner-group --build pkg "$PACKAGE.deb"
+          dpkg-deb -Zxz -z9 --root-owner-group --build pkg "$PACKAGE.deb"
+          du -sh pkg "$PACKAGE.deb"
           dpkg-deb --info "$PACKAGE.deb"
           sudo apt-get install -y "./$PACKAGE.deb"
           xvfb-run -a /usr/bin/vexo --version
           xvfb-run -a /usr/bin/vexo-conv --version
+          xvfb-run -a /usr/bin/vexo-conv --no-progress tests/inputs/cube.step -e build/check.stl
+          test -s build/check.stl
           echo "artifact=$PACKAGE.deb" >> "$GITHUB_ENV"
 
       - name: Deploy and sign macOS application
@@ -123,12 +127,16 @@ jobs:
           test -x "$app/Contents/MacOS/vexo"
           cp build/vexo-conv "$cli"
           cp LICENSE.txt "$app/Contents/Resources/"
+          strip -x "$app/Contents/MacOS/vexo" "$cli"
           macdeployqt "$app" -executable="$cli" -always-overwrite
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/vexo" --version
           "$cli" --version
-          ditto -c -k --keepParent "$app" "$PACKAGE.zip"
+          "$cli" --no-progress tests/inputs/cube.step -e build/check.stl
+          test -s build/check.stl
+          ditto -c -k --zlibCompressionLevel 9 --keepParent "$app" "$PACKAGE.zip"
+          du -sh "$app" "$PACKAGE.zip"
           echo "artifact=$PACKAGE.zip" >> "$GITHUB_ENV"
 
       - name: Upload application

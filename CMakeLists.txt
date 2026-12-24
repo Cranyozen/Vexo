@@ -17,6 +17,27 @@ project(
     LANGUAGES CXX
 )
 
+option(Vexo_OptimizeSize "Optimize Release binaries for distribution size" ON)
+if(Vexo_OptimizeSize)
+    if(MSVC)
+        string(REPLACE "/O2" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+        add_compile_options("$<$<CONFIG:Release>:/O1;/Gy;/Gw>")
+        add_link_options("$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF;/INCREMENTAL:NO>")
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        add_compile_options("$<$<CONFIG:Release>:-Os;-ffunction-sections;-fdata-sections>")
+        if(APPLE)
+            add_link_options("$<$<CONFIG:Release>:-Wl,-dead_strip>")
+        elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_link_options("$<$<CONFIG:Release>:-Wl,--gc-sections;-Wl,--as-needed>")
+        endif()
+    endif()
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT Vexo_IPOSupported LANGUAGES CXX)
+    if(Vexo_IPOSupported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    endif()
+endif()
+
 # Ninja matches /showIncludes byte for byte. CMake can decode localized
 # compiler output using the Windows ANSI code page even on a UTF-8 console.
 if(MSVC AND CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")

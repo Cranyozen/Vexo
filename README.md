@@ -141,6 +141,23 @@ Git 和 CMake 共用项目根目录。以下命令从仓库根目录执行。脚
 
 移除 `-BuildOnly` 会部署到 `dist`。若目标被占用，脚本会结束对应路径的查看器进程，请先保存工作。更改类布局或发现增量构建遗漏头文件时加 `-Clean`。日志位于 `build-ui/configure.log` 和 `build-ui/compile.log`。
 
+## 精简发布包
+
+三端 Release 默认启用体积优化和编译器支持的链接时优化。可用 `-DVexo_OptimizeSize=OFF` 关闭。Linux 的 DEB 使用系统依赖和 XZ 压缩，macOS 在签名前移除本地符号。Windows CI 用对应版本的 OCCT 源码重编 TKService，保留 FreeImage 和 FreeType，关闭视频与 VR 支持。
+
+本地完成部署后，在 Visual Studio x64 开发者 PowerShell 中运行以下命令。将 `$third` 指向包含 `freeimage-*/` 和 `freetype-*/` 的 SDK 目录，确保 `deps/occt/src`、头文件、导入库和运行库属于同一 OCCT 版本。
+
+```powershell
+cmake -S cmake/lean-service -B build-service -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  "-DOCCT_SOURCE=$PWD/deps/occt" "-DOCCT_INCLUDE=$PWD/deps/inc" `
+  "-DOCCT_LIB=$PWD/deps/lib" "-DTHIRD_PARTY=$third"
+cmake --build build-service
+.\scripts\windows-local\package.ps1 -Service build-service/TKService.dll
+.\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Windows-x64-Release/vexo.exe
+```
+
+打包脚本检查 TKService 导出符号和 DLL 依赖，保留模型自身的贴图，省去未使用的 OCCT 预设纹理和生成头文件。输出目录必须是新目录，可通过 `-Destination` 指定。缺少重编所需的 SDK 时，单独运行 `.\scripts\windows-local\package.ps1` 即可沿用原版 TKService 及其依赖。两种方式都保留原始 `dist`。
+
 ## 验证
 
 1. 启动 `dist/vexo.exe`，打开 `tests/inputs/cube.step`，确认模型、工具栏图标与中文菜单正常。
