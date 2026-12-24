@@ -12,6 +12,7 @@
 #include "../io_image/io_image.h"
 #include "../io_occ/io_occ.h"
 #include "../io_off/io_off_reader.h"
+#include "../io_sldprt/io_sldprt_reader.h"
 #include "../io_off/io_off_writer.h"
 #include "../io_ply/io_ply_reader.h"
 #include "../io_ply/io_ply_writer.h"
@@ -350,6 +351,8 @@ static int runApp(QCoreApplication* qtApp)
     ioSystem->addFactoryReader(std::make_unique<IO::DxfFactoryReader>());
     ioSystem->addFactoryReader(std::make_unique<IO::OccFactoryReader>());
     ioSystem->addFactoryReader(std::make_unique<IO::OffFactoryReader>());
+    ioSystem->addFactoryReader(std::make_unique<IO::SldprtFactoryReader>());
+    ioSystem->addFactoryReader(std::make_unique<IO::SldasmFactoryReader>());
     ioSystem->addFactoryReader(std::make_unique<IO::PlyFactoryReader>());
     ioSystem->addFactoryReader(IO::AssimpFactoryReader::create());
     ioSystem->addFactoryWriter(std::make_unique<IO::OccFactoryWriter>());

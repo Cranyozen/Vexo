@@ -212,7 +212,30 @@ QTreeWidgetItem* WidgetModelTreeBuilder_Xde::buildXdeTree(
         }
     });
 
-    return mapNodeIdToTreeItem.find(node.id())->second;
+    // The visibility signal may precede creation of the tree widget.
+    // Initialize reference checkboxes and propagate mixed states upwards.
+    QTreeWidgetItem* rootItem = mapNodeIdToTreeItem.find(node.id())->second;
+    const auto colors = doc->xcaf().colorTool();
+    auto syncChecks = [&](auto&& self, QTreeWidgetItem* item, bool hidden) -> Qt::CheckState {
+        if (!item)
+            return Qt::Unchecked;
+        const auto treeNode = WidgetModelTree::documentTreeNode(item);
+        if (treeNode.isValid() && XCaf::isShapeReference(treeNode.label()))
+            hidden |= !colors->IsVisible(treeNode.label());
+        Qt::CheckState state = hidden ? Qt::Unchecked : Qt::Checked;
+        for (int i = 0; i < item->childCount(); ++i) {
+            const auto child = self(self, item->child(i), hidden);
+            if (!i)
+                state = child;
+            else if (state != child)
+                state = Qt::PartiallyChecked;
+        }
+        if (item->checkState(0) != state)
+            item->setCheckState(0, state);
+        return state;
+    };
+    syncChecks(syncChecks, rootItem, false);
+    return rootItem;
 }
 
 QByteArray WidgetModelTreeBuilder_Xde::instanceNameFormat() const

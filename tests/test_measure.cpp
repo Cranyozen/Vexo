@@ -21,6 +21,9 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <TopoDS_Face.hxx>
+#include <cmath>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <GeomConvert_ApproxCurve.hxx>
@@ -89,6 +92,17 @@ void TestMeasure::BRepVertexPosition_test()
     const TopoDS_Vertex vertex = BRepBuilderAPI_MakeVertex(pnt);
     const gp_Pnt pntRes = MeasureToolBRep::brepVertexPosition(vertex);
     QVERIFY(GeomUtils::equal(pntRes, pnt));
+}
+
+void TestMeasure::BRepCircle_CylinderFace_test()
+{
+    const gp_Ax2 frame(gp_Pnt(2, 3, 4), gp_Dir(1, 0, 0));
+    BRepPrimAPI_MakeCylinder cylinder(frame, 3., 60.);
+    const TopoDS_Face face = cylinder.Face();
+    const auto circle = MeasureToolBRep::brepCircle(face);
+    QVERIFY(std::abs(circle.value.Radius() - 3.) < 1e-8);
+    QVERIFY(circle.value.Location().Distance(gp_Pnt(32, 3, 4)) < 1e-8);
+    QVERIFY(std::abs(MeasureToolBRep::brepArea(face).value.value() - 360.*std::acos(-1.)) < 1e-7);
 }
 
 void TestMeasure::BRepCircle_Regular_test()
