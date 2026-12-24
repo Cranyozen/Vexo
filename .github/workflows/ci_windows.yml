@@ -98,9 +98,16 @@ jobs:
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         if (!(Test-Path platforms/qwindows.dll)) { throw 'Missing Qt Windows plugin' }
         $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+        # GUI executables otherwise show --version in a blocking Windows dialog.
+        $env:QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES = '1'
         foreach ($exe in 'vexo.exe', 'vexo-conv.exe') {
+          Write-Host "Checking $exe --version"
           $proc = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList '--version' -WindowStyle Hidden -PassThru
-          if (!$proc.WaitForExit(30000)) { throw "$exe timed out" }
+          if (!$proc.WaitForExit(30000)) {
+            $proc.Kill()
+            Write-Host "::error::$exe timed out"
+            exit 1
+          }
           if ($proc.ExitCode -ne 0) { throw "$exe failed with code $($proc.ExitCode)" }
         }
 
