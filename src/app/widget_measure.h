@@ -17,6 +17,7 @@
 namespace Vexo {
 
 class GuiDocument;
+class MeasurePickFilter;
 
 // Widget panel dedicated to measurements in 3D view
 class WidgetMeasure : public QWidget {
@@ -26,6 +27,7 @@ public:
     ~WidgetMeasure();
 
     void setMeasureOn(bool on);
+    void preparePick(int x, int y);
     bool isAutoMeasure() const;
 
     static void addTool(std::unique_ptr<IMeasureTool> tool);
@@ -34,6 +36,8 @@ signals:
     void sizeAdjustmentRequested();
 
 private:
+    void resetPicking();
+    void activatePicking(const GraphicsObjectPtr& object);
     void onMeasureTypeChanged(int id);
     void onMeasureUnitsChanged();
 
@@ -69,6 +73,8 @@ private:
     std::vector<GraphicsOwnerPtr> m_vecSelectedOwner;
     std::vector<IMeasureDisplayPtr> m_vecMeasureDisplay;
     std::vector<GraphicsOwner_MeasureDisplay> m_vecLinkGfxOwnerMeasure;
+    bool m_pickingEnabled = false;
+    OccHandle<MeasurePickFilter> m_pickFilter;
     IMeasureTool* m_tool = nullptr;
     QString m_errorMessage;
     SignalConnectionHandle m_connGraphicsSelectionChanged;

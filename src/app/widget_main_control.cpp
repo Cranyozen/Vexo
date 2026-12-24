@@ -590,10 +590,11 @@ void WidgetMainControl::onGuiDocumentAdded(GuiDocument* guiDoc)
     //   * compute and display 3D mouse coordinates(by silent picking)
     widgetCtrl->signalMouseMoved.connectSlot([=](int xPos, int yPos) {
 
+        widget->prepareMeasurePick(xPos, yPos);
         gfxScene->highlightAt(xPos, yPos, guiDoc->v3dView());
         widget->view()->redraw();
         auto selector = gfxScene->mainSelector();
-        selector->Pick(xPos, yPos, guiDoc->v3dView());
+        // MoveTo already populated the selector for these coordinates.
         const gp_Pnt pos3d =
             selector->NbPicked() > 0 ?
                 selector->PickedPoint(1) :

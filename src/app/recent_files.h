@@ -13,6 +13,8 @@
 
 #include <vector>
 
+class QImage;
+
 namespace Vexo {
 
 class GuiDocument;
@@ -22,6 +24,7 @@ struct Thumbnail {
     int64_t imageCacheKey = -1;
     static QSize renderSize() { return { 912, 576 }; }
     bool isCurrent() const;
+    bool setImage(const QImage& image);
     bool loadRendered(const QString& filename);
 };
 

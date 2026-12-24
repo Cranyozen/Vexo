@@ -260,6 +260,12 @@ void WidgetGuiDocument::toggleWidgetExplode(bool on)
     this->updageWidgetPanelControls(m_widgetExplodeAsm, m_btnExplode);
 }
 
+void WidgetGuiDocument::prepareMeasurePick(int x, int y)
+{
+    if (m_widgetMeasure)
+        m_widgetMeasure->preparePick(x, y);
+}
+
 void WidgetGuiDocument::toggleWidgetMeasure(bool on)
 {
     if (!m_widgetMeasure && on) {

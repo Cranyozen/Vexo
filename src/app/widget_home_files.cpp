@@ -21,11 +21,6 @@
 #include <QtWidgets/QVBoxLayout>
 #include <algorithm>
 #include <QPainter>
-#include <Standard_Version.hxx>
-#include <QProcess>
-#include <QTemporaryDir>
-#include <QCoreApplication>
-#include <QFile>
 #include <QToolTip>
 #include <QHelpEvent>
 #include <QWheelEvent>
@@ -166,7 +161,7 @@ public:
         const auto& files = AppModule::get()->properties()->recentFiles.value();
         if (files == m_cacheRecentFiles)
             return;
-        // Background repairs replace a preview without changing the row order.
+        // New thumbnails replace a preview without changing the row order.
         if (files.size() == m_cacheRecentFiles.size()
                 && std::equal(files.begin(), files.end(), m_cacheRecentFiles.begin(),
                               [](const RecentFile& a, const RecentFile& b) {
@@ -387,77 +382,6 @@ WidgetHomeFiles::WidgetHomeFiles(QWidget* parent)
     });
 }
 
-// Run the bundled renderer serially, outside the UI process. Never replace
-// a good preview if import fails, the file changes, or the item was removed.
-void WidgetHomeFiles::repairNext()
-{
-    if (m_repairRunning || !isVisible()) return;
-    const QString exe = QCoreApplication::applicationFilePath();
-    if (!QFileInfo::exists(exe)) return;
-    auto& property = AppModule::get()->properties()->recentFiles;
-    for (const auto& recent : property.value()) {
-        const auto path = recent.filepath;
-        const auto filename = filepathTo<QString>(path);
-        if (filename.startsWith("//") || !QFileInfo(filename).isFile()) continue;
-        const auto stamp = RecentFile::timestampLastModified(path);
-        if (stamp == -1 || (!recent.thumbnail.imageData.isEmpty() && recent.thumbnailTimestamp == stamp)) continue;
-        const QString key = filename + "|" + QString::number(qlonglong(stamp));
-        if (m_attempted.contains(key)) continue;
-        m_attempted.insert(key);
-        auto dir = std::make_shared<QTemporaryDir>();
-        if (!dir->isValid()) return;
-        const QString target = dir->filePath("preview.png");
-        QFile ini(dir->filePath("preview.ini"));
-        if (!ini.open(QIODevice::WriteOnly)) return;
-        const QSize size = Thumbnail::renderSize();
-        // OCCT 7.5+ converts linear RGB to sRGB on output (#161c22).
-#if OCC_VERSION_HEX >= 0x070500
-        const QByteArray bg("#020304");
-#else
-        const QByteArray bg("#161c22");
-#endif
-        ini.write("[export]\nImage\\width=" + QByteArray::number(size.width())
-                  + "\nImage\\height=" + QByteArray::number(size.height())
-                  + "\nImage\\backgroundColorStart=" + bg + "\nImage\\backgroundColorEnd=" + bg
-                  + "\nImage\\GraphicsShapeObjectDriver_displayMode=ShadedWithFaceBoundary"
-                    "\nImage\\GraphicsMeshObjectDriver_displayMode=Shaded\n");
-        ini.close();
-        m_repairRunning = true;
-        auto process = new QProcess(this);
-        process->setWorkingDirectory(QCoreApplication::applicationDirPath());
-        process->setStandardOutputFile(QProcess::nullDevice());
-        process->setStandardErrorFile(QProcess::nullDevice());
-        auto done = [this,process,dir,target,path,stamp](bool success) {
-            process->deleteLater();
-            if (success && RecentFile::timestampLastModified(path)==stamp) {
-                Thumbnail candidate;
-                if (candidate.loadRendered(target)) {
-                    auto& prop = AppModule::get()->properties()->recentFiles;
-                    RecentFiles files = prop.value();
-                    for (auto& f : files) {
-                        if (f.filepath != path) continue;
-                        if (f.thumbnailTimestamp==stamp && !f.thumbnail.imageData.isEmpty()) break;
-                        f.thumbnail = std::move(candidate);
-                        f.thumbnailTimestamp = stamp;
-                        prop.setValue(files);
-                        break;
-                    }
-                }
-            }
-            m_repairRunning = false;
-            QTimer::singleShot(50,this,&WidgetHomeFiles::repairNext);
-        };
-        connect(process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,
-            [done](int code,QProcess::ExitStatus status){ done(code==0 && status==QProcess::NormalExit); });
-        connect(process,&QProcess::errorOccurred,this,[done](QProcess::ProcessError e){
-            if (e==QProcess::FailedToStart) done(false);
-        });
-        QTimer::singleShot(90000,process,&QProcess::kill);
-        process->start(exe,QStringList{"--thumbnail",ini.fileName(),filename,target});
-        return;
-    }
-}
-
 void WidgetHomeFiles::reflow()
 {
     const int w = m_gridView->width() - m_gridView->verticalScrollBar()->sizeHint().width();
@@ -507,8 +431,6 @@ void WidgetHomeFiles::showEvent(QShowEvent* event)
     QWidget::showEvent(event);
     auto homeFilesModel = static_cast<HomeFilesModel*>(m_gridModel.sourceModel());
     homeFilesModel->reload();
-    m_attempted.clear();
-    QTimer::singleShot(250,this,&WidgetHomeFiles::repairNext);
     reflow();
 }
 

@@ -17,6 +17,25 @@ project(
     LANGUAGES CXX
 )
 
+# Ninja matches /showIncludes byte for byte. CMake can decode localized
+# compiler output using the Windows ANSI code page even on a UTF-8 console.
+if(MSVC AND CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    set(probe_dir "${CMAKE_BINARY_DIR}/CMakeFiles/vexo-includes")
+    file(MAKE_DIRECTORY "${probe_dir}")
+    file(WRITE "${probe_dir}/probe.h" "")
+    file(WRITE "${probe_dir}/probe.cpp" "#include \"probe.h\"\n")
+    execute_process(
+        COMMAND "${CMAKE_CXX_COMPILER}" /nologo /showIncludes /Zs probe.cpp
+        WORKING_DIRECTORY "${probe_dir}"
+        OUTPUT_VARIABLE includes ERROR_VARIABLE includes ENCODING NONE
+        RESULT_VARIABLE probe_result
+    )
+    if(NOT probe_result EQUAL 0 OR NOT includes MATCHES "([^\r\n]+: +)[A-Za-z]:[/\\\\][^\r\n]*probe[.]h")
+        message(FATAL_ERROR "Cannot determine MSVC /showIncludes prefix: ${includes}")
+    endif()
+    set(CMAKE_CL_SHOWINCLUDES_PREFIX "${CMAKE_MATCH_1}")
+endif()
+
 set(Vexo_CompanyName "Fougue SAS")
 set(Vexo_Copyright "Copyright (c) 2016, ${Vexo_CompanyName}")
 set(VexoApp_Description  ${PROJECT_DESCRIPTION})

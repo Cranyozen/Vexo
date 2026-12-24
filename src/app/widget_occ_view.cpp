@@ -131,6 +131,8 @@ void QOpenGLWidgetOccView::paintGL()
     // Reset global GL state from Qt before redrawing OCCT
     QtOpenGlUtils::resetGlStateBeforeOcct(this->v3dView());
 
+    runPaintCallback();
+
     // Flush pending input events and redraw the viewer
     //Handle(V3d_View) aView = !myFocusView.IsNull() ? myFocusView : myView;
     //aView->InvalidateImmediate();
@@ -189,6 +191,7 @@ void QWidgetOccView::showEvent(QShowEvent*)
 
 void QWidgetOccView::paintEvent(QPaintEvent*)
 {
+    runPaintCallback();
     this->v3dView()->Redraw();
 }
 

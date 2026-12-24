@@ -13,7 +13,7 @@
 namespace Vexo {
 
 // Bump this when changing the camera, background or display mode.
-static const auto renderVersion = QStringLiteral("vexo-3");
+static const auto renderVersion = QStringLiteral("vexo-7");
 static const auto versionKey = QStringLiteral("VexoPreview");
 
 static bool hasContent(const QImage& img)
@@ -43,7 +43,12 @@ bool Thumbnail::isCurrent() const
 
 bool Thumbnail::loadRendered(const QString& filename)
 {
-    QImage img = QImage(filename, "PNG").convertToFormat(QImage::Format_ARGB32);
+    return setImage(QImage(filename, "PNG"));
+}
+
+bool Thumbnail::setImage(const QImage& image)
+{
+    QImage img = image.convertToFormat(QImage::Format_ARGB32);
     if (!hasContent(img)) return false;
     img.setText(versionKey, renderVersion);
     QBuffer buffer(&imageData);

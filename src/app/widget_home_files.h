@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <QSet>
 #include "grid_helper.h"
 #include "list_helper.h"
 class QFileInfo;
@@ -28,9 +27,6 @@ protected:
 
 private:
     void reflow();
-    void repairNext();
-    bool m_repairRunning = false;
-    QSet<QString> m_attempted;
     int m_zoom = 0;
     int m_wheel = 0;
     GridHelper::View* m_gridView;
