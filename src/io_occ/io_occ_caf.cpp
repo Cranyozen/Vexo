@@ -206,7 +206,7 @@ public:
         return written + size - start;
     }
 
-    bool restore(STEPCAFControl_Reader& reader)
+    bool restore(STEPCAFControl_Reader& reader, bool& layerGraphPending)
     {
         if (m_aliases.empty()) return true;
         const auto model = reader.Reader().StepModel();
@@ -221,7 +221,8 @@ public:
                 return false;
             layer->second->SetAssignedItems(original->second->AssignedItems());
         }
-        return reader.Reader().WS()->ComputeGraph(true);
+        layerGraphPending = true;
+        return true;
     }
 private:
     bool m_comment = false, m_string = false;
@@ -241,7 +242,7 @@ public:
             m_size = m_file.tellg();
             m_file.seekg(0, std::ios::beg);
             m_compact = compact && m_size >= (512LL << 20);
-            if (m_compact) m_buffer.resize(8 << 20);
+            if (m_compact) m_buffer.resize(64 << 20);
         }
     }
     bool isOpen() const { return bool(m_file); }
@@ -281,7 +282,9 @@ private:
 
 } // namespace
 
-bool cafReadFile(STEPCAFControl_Reader& reader, const FilePath& filepath, TaskProgress* progress) {
+bool cafReadFile(STEPCAFControl_Reader& reader, const FilePath& filepath, TaskProgress* progress,
+                 bool& layerGraphPending) {
+    layerGraphPending = false;
 #if OCC_VERSION_HEX >= 0x070900
     ProgressFileBuf buf(filepath, progress);
     if (!buf.isOpen())
@@ -290,7 +293,7 @@ bool cafReadFile(STEPCAFControl_Reader& reader, const FilePath& filepath, TaskPr
     const IFSelect_ReturnStatus status = reader.ReadStream(filepath.u8string().c_str(), stream);
     if (status != IFSelect_RetDone || buf.aborted() || TaskProgress::isAbortRequested(progress))
         return false;
-    if (buf.layerLists.restore(reader)) return true;
+    if (buf.layerLists.restore(reader, layerGraphPending)) return true;
     // A reader that discarded STEP identifiers cannot resolve the aliases.
     // Never transfer a partially restored model.
     ProgressFileBuf original(filepath, progress, false);

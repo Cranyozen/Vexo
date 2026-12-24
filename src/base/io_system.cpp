@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <future>
 #include <locale>
 #include <mutex>
 #include <regex>
@@ -309,10 +310,22 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
             fnTransfer(taskData);
             if (args.singleFileTransferred && !taskData.seqTransferredEntity.IsEmpty())
                 args.singleFileTransferred(*taskData.reader);
-            // Release the STEP exchange graph before tessellating large assemblies.
-            if (taskData.fileFormat == Format_STEP)
+            // The transferred document owns its shapes. Release the large STEP
+            // exchange graph concurrently with meshing, before publishing labels.
+            std::future<void> release;
+            if (taskData.fileFormat == Format_STEP) {
+                if (args.entityPostProcess && filepathFileSize(taskData.filepath) >= (512ULL << 20)) {
+                    try {
+                        release = std::async(std::launch::async, [reader = std::move(taskData.reader)]() mutable {
+                            reader.reset();
+                        });
+                    }
+                    catch (const std::system_error&) {} // Captured reader released synchronously
+                }
                 taskData.reader.reset();
+            }
             fnPostProcess(taskData);
+            if (release.valid()) release.get();
             if (!TaskProgress::isAbortRequested(rootProgress))
                 fnAddModelTreeEntities(taskData);
         }

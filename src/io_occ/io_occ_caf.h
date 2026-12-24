@@ -40,7 +40,8 @@ OccHandle<Transfer_FinderProcess> cafFinderProcess(const IGESCAFControl_Writer& 
 OccHandle<Transfer_FinderProcess> cafFinderProcess(const STEPCAFControl_Writer& writer);
 
 bool cafReadFile(IGESCAFControl_Reader& reader, const FilePath& filepath, TaskProgress* progress);
-bool cafReadFile(STEPCAFControl_Reader& reader, const FilePath& filepath, TaskProgress* progress);
+bool cafReadFile(STEPCAFControl_Reader& reader, const FilePath& filepath, TaskProgress* progress,
+                 bool& layerGraphPending);
 
 TDF_LabelSequence cafTransfer(IGESCAFControl_Reader& reader, DocumentPtr doc, TaskProgress* progress);
 TDF_LabelSequence cafTransfer(STEPCAFControl_Reader& reader, DocumentPtr doc, TaskProgress* progress);

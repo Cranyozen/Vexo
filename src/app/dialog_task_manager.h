@@ -10,6 +10,8 @@
 #include <QtCore/QTimer>
 #include <QtWidgets/QDialog>
 #include <unordered_map>
+#include <vector>
+#include <QVector3D>
 
 namespace Vexo {
 
@@ -20,6 +22,7 @@ class DialogTaskManager : public QDialog {
 public:
     DialogTaskManager(TaskManager* taskMgr, QWidget* parent = nullptr);
     ~DialogTaskManager();
+    void showStepPreview(TaskId id, const std::vector<QVector3D>& lines);
 
 private:
     class TaskWidget;

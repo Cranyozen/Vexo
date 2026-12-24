@@ -12,6 +12,14 @@
 #include "app_module.h"
 #include "qstring_utils.h"
 #include "theme.h"
+#include "widget_occ_view.h"
+#include "widget_occ_view_controller.h"
+#include "../graphics/graphics_scene.h"
+#include <Graphic3d_ArrayOfSegments.hxx>
+#include <Graphic3d_AspectLine3d.hxx>
+#include <Graphic3d_Group.hxx>
+#include <Prs3d_Presentation.hxx>
+#include <algorithm>
 
 #include <QtCore/QTimer>
 #include <QtCore/QElapsedTimer>
@@ -21,6 +29,28 @@
 #include <QtWidgets/QToolButton>
 
 namespace Vexo {
+
+namespace {
+class PreviewLines : public AIS_InteractiveObject {
+public:
+    explicit PreviewLines(const std::vector<QVector3D>& points)
+        : m_segments(new Graphic3d_ArrayOfSegments(int(points.size())))
+    {
+        for (const auto& p : points) m_segments->AddVertex(p.x(), p.y(), p.z());
+    }
+private:
+    void Compute(const Handle(PrsMgr_PresentationManager)&, const Handle(Prs3d_Presentation)& prs,
+                 Standard_Integer) override
+    {
+        auto group = prs->NewGroup();
+        group->SetGroupPrimitivesAspect(new Graphic3d_AspectLine3d(
+            Quantity_Color(0.30, 0.62, 0.85, Quantity_TOC_RGB), Aspect_TOL_SOLID, 1.));
+        group->AddPrimitiveArray(m_segments);
+    }
+    void ComputeSelection(const Handle(SelectMgr_Selection)&, Standard_Integer) override {}
+    Handle(Graphic3d_ArrayOfSegments) m_segments;
+};
+}
 
 // --
 // -- DialogTaskManager::TaskWidget
@@ -155,6 +185,44 @@ DialogTaskManager::DialogTaskManager(TaskManager* taskMgr, QWidget* parent)
 DialogTaskManager::~DialogTaskManager()
 {
     delete m_ui;
+}
+
+void DialogTaskManager::showStepPreview(TaskId id, const std::vector<QVector3D>& lines)
+{
+    auto task = taskWidget(id);
+    if (!task || !parentWidget() || !isVisible() || lines.empty()) return;
+    try {
+        auto scene = std::make_shared<GraphicsScene>();
+        auto view = scene->createV3dView();
+        auto bridge = IWidgetOccView::create(view, task);
+        auto widget = bridge->widget();
+        auto controller = new WidgetOccViewController(bridge);
+        controller->setNavigationStyle(View3dNavigationStyle::Vexo);
+        auto layout = static_cast<QVBoxLayout*>(task->layout());
+        const auto hint = AppModule::get()->qtLocale().language() == QLocale::Chinese
+                ? QStringLiteral("近似线框预览  ·  左键旋转，右键平移，滚轮缩放  ·  完整模型加载中")
+                : tr("Approximate wireframe preview | Drag to rotate | Scroll to zoom");
+        layout->addWidget(new QLabel(hint, task));
+        layout->addWidget(widget, 1);
+        const auto previous = geometry();
+        resize(parentWidget()->size().scaled(960, 660, Qt::KeepAspectRatio)
+                   .boundedTo(parentWidget()->size() * 0.85).expandedTo(previous.size()));
+        widget->setMinimumSize(360, std::max(220, height() - 140));
+        move(parentWidget()->mapToGlobal(parentWidget()->rect().center()) - rect().center());
+        connect(task, &QObject::destroyed, this, [this, previous] { setGeometry(previous); });
+        // Retain the separate preview context only for the lifetime of its widget.
+        connect(widget, &QObject::destroyed, this, [scene] {});
+        scene->addObject(new PreviewLines(lines), GraphicsScene::AddObjectDisableSelectionMode);
+        QTimer::singleShot(0, widget, [view, bridge] {
+            if (view->Window().IsNull()) return;
+            try {
+                view->FitAll(0.06, false);
+                bridge->redraw();
+            }
+            catch (const Standard_Failure&) { bridge->widget()->hide(); }
+        });
+    }
+    catch (const Standard_Failure&) {} // An unavailable preview must not abort the import.
 }
 
 void DialogTaskManager::onTaskStarted(TaskId taskId)

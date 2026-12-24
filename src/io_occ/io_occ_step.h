@@ -102,6 +102,7 @@ private:
     class Properties;
     STEPCAFControl_Reader* m_reader = nullptr;
     std::aligned_storage_t<sizeof(STEPCAFControl_Reader)> m_readerStorage;
+    bool m_layerGraphPending = false;
     Parameters m_params;
 };
 

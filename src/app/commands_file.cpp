@@ -5,6 +5,9 @@
 
 #include "commands_file.h"
 #include "step_cache.h"
+#include "step_wire_preview.h"
+#include "dialog_task_manager.h"
+#include <future>
 #include <QTimer>
 #ifdef VEXO_BENCHMARK
 #include <thread>
@@ -205,6 +208,7 @@ void FileCommandTools::openDocumentsFromList(IAppContext* context, gsl::span<con
             // Using the handle increases the ref count and the task will be released on next
             // task creation, so the document won't be destroyed
             const Document::Identifier newDocId = docPtr->identifier();
+            const bool singleFile = listFilePath.size() == 1;
             const TaskId taskId = context->taskMgr()->newTask([=](TaskProgress* progress) {
                 QElapsedTimer chrono;
                 chrono.start();
@@ -234,6 +238,24 @@ void FileCommandTools::openDocumentsFromList(IAppContext* context, gsl::span<con
 #endif
                 StepCache cache(fp, appModule, progress);
                 const bool hit = !TaskProgress::isAbortRequested(progress) && cache.restore(doc, app);
+                std::future<void> preview;
+                if (!hit && !progress->isAbortRequested() && singleFile
+                        && QFileInfo(filepathTo<QString>(fp)).size() >= (512LL << 20)
+                        && appModule->ioSystem()->probeFormat(fp) == IO::Format_STEP) {
+                    try {
+                        // The future joins before this task releases its progress object.
+                        preview = std::async(std::launch::async, [=] {
+                            auto lines = StepWirePreview().read(filepathTo<QString>(fp), progress);
+                            if (lines.empty() || progress->isAbortRequested()) return;
+                            QTimer::singleShot(0, context, [context, id = progress->taskId(),
+                                                           lines = std::move(lines)] {
+                                auto dialog = context->widgetMain()->findChild<DialogTaskManager*>();
+                                if (dialog) dialog->showStepPreview(id, lines);
+                            });
+                        });
+                    }
+                    catch (const std::system_error&) {} // Optional preview worker unavailable.
+                }
                 bool standalone = false;
                 const bool okImport = hit || (!TaskProgress::isAbortRequested(progress) &&
                     appModule->ioSystem()->importInDocument()
