@@ -203,7 +203,8 @@ void Document::addEntityTreeNode(const TDF_Label& label)
     }
 }
 
-void Document::addEntityTreeNodeSequence(const TDF_LabelSequence& seqLabel)
+void Document::addEntityTreeNodeSequence(const TDF_LabelSequence& seqLabel,
+                                         const std::function<void()>& beforePublish)
 {
     std::vector<TreeNodeId> vecTreeNodeId;
     vecTreeNodeId.reserve(seqLabel.Size());
@@ -215,8 +216,17 @@ void Document::addEntityTreeNodeSequence(const TDF_LabelSequence& seqLabel)
         }
     }
 
+    // Finish serializing on the import thread before GUI observers touch the labels.
+    if (beforePublish && !vecTreeNodeId.empty())
+        beforePublish();
     for (TreeNodeId treeNodeId : vecTreeNodeId)
         this->signalEntityAdded.send(treeNodeId);
+}
+
+void Document::publishCachedRoot(const TDF_Label& root)
+{
+    const auto id = m_xcaf.deepBuildAssemblyTree(0, root);
+    signalEntityAdded.send(id);
 }
 
 void Document::destroyEntity(TreeNodeId entityTreeNodeId)

@@ -211,7 +211,7 @@ OccStepReader::OccStepReader()
     const bool presentation = std::getenv("VEXO_FAST_STEP") == nullptr;
     m_reader->SetColorMode(presentation);
     m_reader->SetNameMode(true);
-    m_reader->SetLayerMode(presentation);
+    m_reader->SetLayerMode(presentation && std::getenv("VEXO_STEP_NO_LAYERS") == nullptr);
     m_reader->SetPropsMode(true);
     m_reader->SetGDTMode(true);
     m_reader->SetMatMode(true);

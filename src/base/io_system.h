@@ -66,6 +66,7 @@ public:
         // Target document where entities read from `filepaths` will be imported
         DocumentPtr targetDocument;
         std::function<void(const Reader&)> singleFileTransferred;
+        std::function<void()> beforePublish;
 
         // List of files to be imported in target document
         gsl::span<const FilePath> filepaths;
@@ -133,6 +134,10 @@ public:
     struct Operation_ImportInDocument {
         using Operation = Operation_ImportInDocument;
         Operation& targetDocument(const DocumentPtr& document);
+        Operation& beforePublishingEntities(std::function<void()> fn) {
+            m_args.beforePublish = std::move(fn);
+            return *this;
+        }
         Operation& afterSingleTransfer(std::function<void(const Reader&)> fn) {
             m_args.singleFileTransferred = std::move(fn);
             return *this;

@@ -13,6 +13,7 @@
 #include "signal.h"
 #include "xcaf.h"
 
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -66,7 +67,8 @@ public:
     TDF_Label newEntityShapeLabel();
 
     void addEntityTreeNode(const TDF_Label& label);
-    void addEntityTreeNodeSequence(const TDF_LabelSequence& seqLabel);
+    void addEntityTreeNodeSequence(const TDF_LabelSequence& seqLabel,
+                                   const std::function<void()>& beforePublish = {});
     void destroyEntity(TreeNodeId entityTreeNodeId);
 
     // Signals
@@ -95,6 +97,7 @@ private:
     TreeNodeId findEntity(const TDF_Label& label) const;
     bool containsLabel(const TDF_Label& label) const;
     void deepExpandCompounds(const TDF_Label& label);
+    void publishCachedRoot(const TDF_Label& root);
 
     ApplicationPtr m_app;
     Identifier m_identifier = -1;

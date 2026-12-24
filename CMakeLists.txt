@@ -635,6 +635,9 @@ if(Vexo_BuildApp)
     endif()
     target_compile_options(vexo PRIVATE ${Vexo_CompileOptions})
     target_link_libraries(vexo PRIVATE ${VexoApp_LinkLibraries})
+    if(WIN32)
+        target_link_libraries(vexo PRIVATE bcrypt)
+    endif()
     # Required by generated Qt UI files
     target_include_directories(vexo PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 

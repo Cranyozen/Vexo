@@ -7,6 +7,7 @@
 #include "../base/unit_system.h"
 
 #include <V3d_View.hxx>
+#include <Graphic3d_Layer.hxx>
 #include <Graphic3d_CView.hxx>
 #include <gsl/util>
 #include <algorithm>
@@ -54,6 +55,15 @@ void V3dViewController::startDynamicAction(DynamicAction dynAction)
         auto& params = m_view->ChangeRenderingParams();
         m_savedSamples = params.NbMsaaSamples;
         params.NbMsaaSamples = 0;
+#if OCC_VERSION_HEX >= 0x070900
+        // Only the model layer participates. Keep overlays and picking unchanged.
+        auto settings = m_view->View()->Layer(Graphic3d_ZLayerId_Default)->LayerSettings();
+        m_savedCullingSize = settings.CullingSize();
+        if (!settings.HasCullingSize() || m_savedCullingSize < 12.) {
+            settings.SetCullingSize(12.);
+            m_view->View()->SetZLayerSettings(Graphic3d_ZLayerId_Default, settings);
+        }
+#endif
     }
     this->signalDynamicActionStarted.send(dynAction);
 }
@@ -61,9 +71,14 @@ void V3dViewController::startDynamicAction(DynamicAction dynAction)
 void V3dViewController::stopDynamicAction()
 {
     if (m_dynamicAction != DynamicAction::None) {
-        if (m_savedSamples > 0) {
+        if (m_savedSamples >= 0) {
             m_view->ChangeRenderingParams().NbMsaaSamples = m_savedSamples;
-            m_savedSamples = 0;
+            m_savedSamples = -1;
+#if OCC_VERSION_HEX >= 0x070900
+            auto settings = m_view->View()->Layer(Graphic3d_ZLayerId_Default)->LayerSettings();
+            settings.SetCullingSize(m_savedCullingSize);
+            m_view->View()->SetZLayerSettings(Graphic3d_ZLayerId_Default, settings);
+#endif
             this->redrawView();
         }
         this->signalDynamicActionEnded.send(m_dynamicAction);

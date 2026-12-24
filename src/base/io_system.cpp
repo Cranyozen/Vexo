@@ -285,7 +285,7 @@ bool System::importInDocument(const Args_ImportInDocument& args) const
         // for() loop. The former function doesn't interleave update of the model tree and emission
         // of "entity added" signal for each entity. This prevents data race to happen on the
         // Document's model tree within slots connected to signal(and living in other threads)
-        doc->addEntityTreeNodeSequence(taskData.seqTransferredEntity);
+        doc->addEntityTreeNodeSequence(taskData.seqTransferredEntity, args.beforePublish);
     };
     auto fnDispatchMessages = [=](TaskData& taskData) {
         const auto strFilepath = taskData.filepath.make_preferred().u8string();

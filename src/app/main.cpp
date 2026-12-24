@@ -136,6 +136,9 @@ static CommandLineArguments processCommandLine()
     cmdParser.addOption(cmdSysInfo);
     const QCommandLineOption fastStep("fast-step", Main::tr("Open STEP without colors or layers for faster inspection"));
     cmdParser.addOption(fastStep);
+    const QCommandLineOption noStepLayers("step-no-layers",
+        Main::tr("Skip STEP layers and their visibility rules, keeping part and face colors"));
+    cmdParser.addOption(noStepLayers);
 
     cmdParser.addPositionalArgument(
         Main::tr("files"),
@@ -146,6 +149,8 @@ static CommandLineArguments processCommandLine()
     cmdParser.process(QCoreApplication::arguments());
     if (cmdParser.isSet(fastStep))
         qputenv("VEXO_FAST_STEP", "1");
+    if (cmdParser.isSet(noStepLayers))
+        qputenv("VEXO_STEP_NO_LAYERS", "1");
 
     // Retrieve arguments
     args.themeName = "dark";

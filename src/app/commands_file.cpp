@@ -253,6 +253,8 @@ void FileCommandTools::openDocumentsFromList(IAppContext* context, gsl::span<con
                         .withParametersProvider(appModule)
                         .withEntityPostProcess([&](TDF_Label labelEntity, TaskProgress* progress) {
                             appModule->computeBRepMesh(labelEntity, progress);
+                        })
+                        .beforePublishingEntities([&] {
                             if (standalone && !TaskProgress::isAbortRequested(progress))
                                 cache.save(doc);
                         })
