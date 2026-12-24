@@ -37,6 +37,7 @@ public:
 
     Document::Identifier documentIdentifier() const;
 
+    void prepareMeasurePick(int x, int y);
     QColor panelBackgroundColor() const;
 
 protected:

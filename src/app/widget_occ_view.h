@@ -28,6 +28,12 @@ public:
 
     const OccHandle<V3d_View>& v3dView() const { return m_view; }
 
+    void onNextPaint(std::function<void(V3d_View&)> callback)
+    {
+        m_onPaint = std::move(callback);
+        widget()->update();
+    }
+
     virtual void redraw() = 0;
     virtual QWidget* widget() = 0;
     virtual bool supportsWidgetOpacity() const = 0;
@@ -37,9 +43,19 @@ public:
     static IWidgetOccView* create(const OccHandle<V3d_View>& view, QWidget* parent = nullptr);
 
 protected:
+    void runPaintCallback()
+    {
+        if (!m_onPaint)
+            return;
+        std::function<void(V3d_View&)> callback;
+        callback.swap(m_onPaint);
+        callback(*m_view);
+    }
+
     explicit IWidgetOccView(const OccHandle<V3d_View>& view) : m_view(view) {}
 
 private:
+    std::function<void(V3d_View&)> m_onPaint;
     OccHandle<V3d_View> m_view;
 };
 

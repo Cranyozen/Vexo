@@ -34,8 +34,13 @@
 #include <XSControl_TransferReader.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_LayerTool.hxx>
+#include <XCAFDoc_GraphNode.hxx>
+#include <XCAFDoc.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <unordered_map>
+#if OCC_VERSION_HEX < 0x070A00
+#include "step_parallel.h"
+#endif
 #endif
 #include <fmt/format.h>
 #include <fstream>
@@ -80,7 +85,9 @@ void attachStepLayers(const Layers& layers, const Handle(XSControl_WorkSession)&
     const auto process = session->TransferReader()->TransientProcess();
     // Large exports often repeat the same faces on hundreds of layers. The
     // transfer graph is immutable here, including unsuccessful translations.
-    std::unordered_map<const Standard_Transient*, TDF_Label> resolved;
+    using Node = Handle(XCAFDoc_GraphNode);
+    std::unordered_map<const Standard_Transient*, Node> resolved;
+    std::unordered_map<const StepVisual_HArray1OfLayeredItem*, std::vector<Node>> memberships;
     for (const auto& layer : layers) {
         if (TaskProgress::isAbortRequested(progress)) return;
         bool visible = true;
@@ -91,8 +98,10 @@ void attachStepLayers(const Layers& layers, const Handle(XSControl_WorkSession)&
                 break;
             }
         }
-        TDF_Label group;
-        for (int i = 1; i <= layer->NbAssignedItems(); ++i) {
+        const auto [list, first] = memberships.try_emplace(layer->AssignedItems().get());
+        auto& nodes = list->second;
+        if (first) nodes.reserve(layer->NbAssignedItems());
+        for (int i = 1; first && i <= layer->NbAssignedItems(); ++i) {
             if ((i & 4095) == 0 && TaskProgress::isAbortRequested(progress)) return;
             const auto item = layer->AssignedItemsValue(i).Value();
             if (!item) continue;
@@ -103,15 +112,20 @@ void attachStepLayers(const Layers& layers, const Handle(XSControl_WorkSession)&
                 TDF_Label target;
                 if ((shape.Location().IsIdentity() && shapes->SearchUsingMap(shape, target, false, true))
                         || shapes->Search(shape, target, true, true, true))
-                    entry->second = target;
+                    entry->second = XCAFDoc_GraphNode::Set(target, XCAFDoc::LayerRefGUID());
             }
-            const auto& label = entry->second;
-            if (label.IsNull()) continue;
-            if (group.IsNull())
-                group = tool->AddLayer(TCollection_ExtendedString(layer->Name()->String()), visible);
-            tool->SetLayer(label, group);
+            if (entry->second) nodes.push_back(entry->second);
         }
-        if (!group.IsNull()) tool->SetVisibility(group, visible);
+        if (nodes.empty()) continue;
+        const auto group = tool->AddLayer(TCollection_ExtendedString(layer->Name()->String()), visible);
+        const auto parent = XCAFDoc_GraphNode::Set(group, XCAFDoc::LayerRefGUID());
+        size_t count = 0;
+        for (const auto& child : nodes) {
+            if ((++count & 4095) == 0 && TaskProgress::isAbortRequested(progress)) return;
+            parent->SetChild(child);
+            child->SetFather(parent);
+        }
+        tool->SetVisibility(group, visible);
     }
 }
 }
@@ -251,7 +265,7 @@ bool OccStepReader::readFile(const FilePath& filepath, TaskProgress* progress)
     VexoIO_CafGlobalScopedLock(cafLock);
     OccStaticVariablesRollback rollback;
     this->changeStaticVariables(&rollback);
-    return Private::cafReadFile(*m_reader, filepath, progress);
+    return Private::cafReadFile(*m_reader, filepath, progress, m_layerGraphPending);
 }
 
 TDF_LabelSequence OccStepReader::transfer(DocumentPtr doc, TaskProgress* progress)
@@ -264,13 +278,26 @@ TDF_LabelSequence OccStepReader::transfer(DocumentPtr doc, TaskProgress* progres
         const auto session = m_reader->Reader().WS();
         auto layers = largeStepLayers(session);
         if (!layers.empty()) {
+            // Only outbound layer-to-item edges changed. We read those directly
+            // from the restored arrays. Incoming visibility references are intact.
             m_reader->SetLayerMode(false);
             auto restore = gsl::finally([&] { m_reader->SetLayerMode(true); });
+#if OCC_VERSION_HEX < 0x070A00
+            if (m_params.assemblyLevel == AssemblyLevel::All
+                    && m_params.productContext == ProductContext::Both
+                    && m_params.preferredShapeRepresentation == ShapeRepresentation::All)
+                Private::prepareStepBreps(*m_reader, doc, progress);
+            if (TaskProgress::isAbortRequested(progress)) return {};
+#endif
             auto labels = Private::cafTransfer(*m_reader, doc, progress);
             if (!labels.IsEmpty())
                 attachStepLayers(layers, session, doc, progress);
             return labels;
         }
+    }
+    if (m_layerGraphPending) {
+        if (!m_reader->Reader().WS()->ComputeGraph(true)) return {};
+        m_layerGraphPending = false;
     }
 #endif
     return Private::cafTransfer(*m_reader, doc, progress);

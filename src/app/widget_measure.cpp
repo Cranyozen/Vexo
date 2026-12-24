@@ -18,6 +18,8 @@
 #include <Standard_Version.hxx>
 #include <StdSelect_ViewerSelector3d.hxx>
 #include <Precision.hxx>
+#include <SelectMgr_Filter.hxx>
+#include <unordered_map>
 #include <cmath>
 #include <QtCore/QtDebug>
 #include <QtCore/QSettings>
@@ -125,6 +127,18 @@ void foreachGraphicsObject(const std::unique_ptr<IMeasureDisplay>& ptr, Function
 
 } // namespace
 
+// Whole-part hits locate candidates but must never become measurements.
+class MeasurePickFilter : public SelectMgr_Filter {
+public:
+    bool IsOk(const GraphicsOwnerPtr& owner) const override
+    {
+        const auto obj = GraphicsObjectPtr::DownCast(owner->Selectable());
+        return obj && (GuiDocument::isAisViewCubeObject(obj) || prepared.count(obj.get()));
+    }
+
+    std::unordered_map<const AIS_InteractiveObject*, GraphicsObjectPtr> prepared;
+};
+
 WidgetMeasure::WidgetMeasure(GuiDocument* guiDoc, QWidget* parent)
     : QWidget(parent),
       m_ui(new Ui_WidgetMeasure),
@@ -175,7 +189,7 @@ WidgetMeasure::WidgetMeasure(GuiDocument* guiDoc, QWidget* parent)
         this, &WidgetMeasure::onMeasureUnitsChanged
     );
 
-    this->onMeasureTypeChanged(m_ui->combo_MeasureType->currentIndex());
+    // setMeasureOn initializes selection when the panel opens.
     this->updateMessagePanel();
 }
 
@@ -218,11 +232,8 @@ void WidgetMeasure::setMeasureOn(bool on)
         selector->SetDepthTolerance(SelectMgr_TypeOfDepthTolerance(property("oldDepthType").toInt()),
                                     property("oldDepth").toDouble());
 #endif
-        gfxScene->foreachDisplayedObject([=](const GraphicsObjectPtr& gfxObject) {
-            gfxScene->deactivateObjectSelection(gfxObject);
-            gfxScene->activateObjectSelection(gfxObject, 0);
-        });
         gfxScene->clearSelection();
+        resetPicking();
         m_connGraphicsSelectionChanged.disconnect();
         m_connDocumentEntityAdded.disconnect();
     }
@@ -323,26 +334,76 @@ void WidgetMeasure::onMeasureTypeChanged(int id)
 
     auto gfxScene = m_guiDoc->graphicsScene();
 
-    // Find measure tool
-    m_tool = nullptr;
-    gfxScene->foreachDisplayedObject([=](const GraphicsObjectPtr& gfxObject) {
-        if (!m_tool)
-            m_tool = findSupportingMeasureTool(gfxObject, measureType);
-    });
-
-    // Apply 3D selection modes required by the measure tool
     gfxScene->clearSelection();
-    gfxScene->foreachDisplayedObject([=](const GraphicsObjectPtr& gfxObject) {
-        if (GuiDocument::isAisViewCubeObject(gfxObject))
-            return; // Skip
-
-        gfxScene->deactivateObjectSelection(gfxObject);
-        if (m_tool) {
-            for (GraphicsObjectSelectionMode mode : m_tool->selectionModes(measureType))
-                gfxScene->activateObjectSelection(gfxObject, mode);
-        }
+    resetPicking();
+    m_pickingEnabled = true;
+    int count = 0;
+    gfxScene->foreachDisplayedObject([&](const GraphicsObjectPtr& obj) {
+        if (!m_tool)
+            m_tool = findSupportingMeasureTool(obj, measureType);
+        ++count;
     });
+
+    // Keep whole-part selection as the spatial index for large assemblies.
+    if (m_tool && count >= 64) {
+        m_pickFilter = new MeasurePickFilter;
+        gfxScene->addSelectionFilter(m_pickFilter);
+    }
+    else {
+        gfxScene->foreachDisplayedObject([this](const GraphicsObjectPtr& obj) {
+            if (!GuiDocument::isAisViewCubeObject(obj))
+                activatePicking(obj);
+        });
+    }
     gfxScene->redraw();
+}
+
+void WidgetMeasure::resetPicking()
+{
+    auto scene = m_guiDoc->graphicsScene();
+    auto restore = [scene](const GraphicsObjectPtr& obj) {
+        if (!GuiDocument::isAisViewCubeObject(obj)) {
+            scene->deactivateObjectSelection(obj);
+            scene->activateObjectSelection(obj, 0);
+        }
+    };
+    if (m_pickFilter) {
+        scene->removeSelectionFilter(m_pickFilter);
+        for (const auto& entry : m_pickFilter->prepared) {
+            if (scene->isObjectVisible(entry.second))
+                restore(entry.second);
+        }
+        m_pickFilter.Nullify();
+    }
+    else if (m_pickingEnabled) {
+        scene->foreachDisplayedObject(restore);
+    }
+    m_pickingEnabled = false;
+    m_tool = nullptr;
+}
+
+void WidgetMeasure::activatePicking(const GraphicsObjectPtr& obj)
+{
+    auto scene = m_guiDoc->graphicsScene();
+    scene->deactivateObjectSelection(obj);
+    if (m_tool && m_tool->supports(obj)) {
+        for (auto mode : m_tool->selectionModes(currentMeasureType()))
+            scene->activateObjectSelection(obj, mode);
+    }
+}
+
+void WidgetMeasure::preparePick(int x, int y)
+{
+    if (!m_pickFilter)
+        return;
+    const auto selector = m_guiDoc->graphicsScene()->mainSelector();
+    selector->Pick(x, y, m_guiDoc->v3dView());
+    if (!selector->NbPicked())
+        return;
+    auto obj = GraphicsObjectPtr::DownCast(selector->Picked(1)->Selectable());
+    if (obj && !GuiDocument::isAisViewCubeObject(obj) && m_tool->supports(obj)
+            && m_pickFilter->prepared.emplace(obj.get(), obj).second)
+        activatePicking(obj);
 }
 
 void WidgetMeasure::onMeasureUnitsChanged()
@@ -534,16 +595,10 @@ void WidgetMeasure::onGraphicsSelectionChanged()
 
 void WidgetMeasure::onDocumentEntityAdded(TreeNodeId entityNodeId)
 {
-    if (!m_tool)
+    if (m_pickFilter || !m_tool)
         return;
-
-    auto measureType = this->currentMeasureType();
-    if (measureType == MeasureType::None)
-        return;
-
-    m_guiDoc->foreachGraphicsObject(entityNodeId, [=](const GraphicsObjectPtr& gfxObject) {
-        for (GraphicsObjectSelectionMode mode : m_tool->selectionModes(measureType))
-            m_guiDoc->graphicsScene()->activateObjectSelection(gfxObject, mode);
+    m_guiDoc->foreachGraphicsObject(entityNodeId, [this](const GraphicsObjectPtr& obj) {
+        activatePicking(obj);
     });
 }
 
