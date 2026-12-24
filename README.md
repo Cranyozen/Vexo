@@ -122,7 +122,7 @@ Linux 和 macOS 单配置构建可在 build 目录执行 `./test-vexo`。无桌�
 
 ZPAC 预览已用 Marvelous Designer 8 的 PAC 数据验证。请先从 RAR 中解出 `.zpac`。文件和解压后的 PAC 各限 256 MiB。导入时将 Y 向上转为 Z 向上。暂不支持四边形裁片、重新模拟或法线、粗糙度等额外贴图。
 
-将外部 `*_BaseColor.png` 或 `*_BaseColor.jpg` 和 ZPAC 放在同一目录。存在多张时使用以模型文件名加下划线开头的首张。默认读取裁片 baTex 和 m3LtoUV，UV 引导框无效时按 1000 × 1000 处理。若外部图集经过重新排版，可放入同名 `.uv.json` 指定每种面料的取图范围。键为从零开始的面料编号，值依次为左下角 U、V、宽、高，单位为整图的比例。每块裁片独立映射到该矩形。汉服样例请把 [111111.uv.json](doc/111111.uv.json) 与 `111111.zpac`、`yyy_FABRIC_BaseColor.png` 放在一起，花纹位置为近似值。
+将外部 `*_BaseColor.png` 或 `*_BaseColor.jpg` 和 ZPAC 放在同一目录。存在多张时使用以模型文件名加下划线开头的首张。默认读取裁片 baTex 和 m3LtoUV，UV 引导框无效时按 1000 × 1000 处理。若外部图集经过重新排版，可放入同名 `.uv.json` 指定每种面料的取图范围。键为从零开始的面料编号，值依次为左下角 U、V、宽、高，单位为整图的比例。每块裁片独立映射到该矩形。
 
 ## Windows 本地构建
 
