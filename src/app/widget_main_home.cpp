@@ -22,12 +22,14 @@ WidgetMainHome::WidgetMainHome(QWidget* parent)
     auto layout = m_ui->verticalLayout_9;
     layout->setContentsMargins(38,26,38,24);
     auto row = new QHBoxLayout;
+    row->setContentsMargins(8,0,8,0);
     auto title = new QLabel(QCoreApplication::translate("Vexo::Command","Recent files"));
     title->setObjectName("homeTitle");
     row->addWidget(title);
     row->addStretch();
     auto open = new QPushButton(QCoreApplication::translate("Vexo::WidgetHomeFiles","Open Document(s)") + "     Ctrl+O");
     open->setObjectName("openModel");
+    open->setCursor(Qt::PointingHandCursor);
     connect(open,&QPushButton::clicked,m_ui->widget_HomeFiles,&WidgetHomeFiles::openDocumentsRequested);
     row->addWidget(open);
     layout->insertLayout(0,row);
@@ -36,9 +38,9 @@ WidgetMainHome::WidgetMainHome(QWidget* parent)
 void WidgetMainHome::resizeEvent(QResizeEvent* ev)
 {
     QWidget::resizeEvent(ev);
-    const int pad = width()>680 ? 30 : 10;
-    m_ui->verticalLayout_9->setContentsMargins(pad,18,pad,16);
-    m_ui->verticalSpacer->changeSize(0,12,QSizePolicy::Fixed,QSizePolicy::Fixed);
+    const int pad = qBound(4, width()/20 - 18, 44);
+    m_ui->verticalLayout_9->setContentsMargins(pad, height() > 520 ? 24 : 10, pad, 10);
+    m_ui->verticalSpacer->changeSize(0,6,QSizePolicy::Fixed,QSizePolicy::Fixed);
 }
 
 WidgetMainHome::~WidgetMainHome()

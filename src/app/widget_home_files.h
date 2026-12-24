@@ -6,6 +6,7 @@
 #pragma once
 
 #include <QTimer>
+#include <QVariantAnimation>
 #include "grid_helper.h"
 #include "list_helper.h"
 class QFileInfo;
@@ -37,8 +38,11 @@ private:
     QPoint m_hoverPos;
     void editRecentFile(const QPoint& pos);
     void reflow();
-    int m_zoom = 0;
-    int m_wheel = 0;
+    void setZoom(double zoom);
+    QAbstractItemModel* m_recentFiles = nullptr;
+    QVariantAnimation m_zoomAnimation;
+    double m_zoom = 0;
+    double m_targetZoom = 0;
     GridHelper::View* m_gridView;
     GridHelper::ProxyModel m_gridModel;
     ListHelper::ItemDelegate* m_gridDelegate;

@@ -371,12 +371,13 @@ public:
         case Theme::Color::RubberBandView3d_Fill:
             return appPalette.color(QPalette::Highlight).lighter();
         case Theme::Color::MessageIndicator_InfoBackground:
-            return appPalette.color(QPalette::Highlight);
+            return QColor("#20433f");
         case Theme::Color::MessageIndicator_InfoText:
+            return QColor("#a1f1df");
         case Theme::Color::MessageIndicator_ErrorText:
-            return appPalette.color(QPalette::WindowText);
+            return QColor("#ffcbc1");
         case Theme::Color::MessageIndicator_ErrorBackground:
-            return QColor{225, 127, 127, 140};
+            return QColor("#572e35");
         }
         return {};
     }
@@ -410,16 +411,17 @@ public:
         }
 
         QPalette p = qApp->palette();
-        p.setColor(QPalette::Base, QColor{25, 29, 36});   // #323232
-        p.setColor(QPalette::Window, QColor{23, 27, 33}); // #252525
-        p.setColor(QPalette::Button, QColor{42, 51, 62}); // #494949
+        p.setColor(QPalette::Base, QColor("#191e26"));
+        p.setColor(QPalette::AlternateBase, QColor("#1e252f"));
+        p.setColor(QPalette::Window, QColor("#151a21"));
+        p.setColor(QPalette::Button, QColor("#293440"));
         p.setColor(QPalette::Text, Qt::white);
         p.setColor(QPalette::ButtonText, Qt::white);
         p.setColor(QPalette::WindowText, Qt::white);
-        p.setColor(QPalette::PlaceholderText, p.color(QPalette::Text).darker());
+        p.setColor(QPalette::PlaceholderText, QColor("#9baabc"));
         p.setColor(QPalette::Highlight, QColor{37, 139, 131});
         p.setColor(QPalette::HighlightedText, Qt::white);
-        const QColor linkColor(115, 131, 191);
+        const QColor linkColor("#75daca");
         p.setColor(QPalette::Link, linkColor);
         p.setColor(QPalette::LinkVisited, linkColor);
 
