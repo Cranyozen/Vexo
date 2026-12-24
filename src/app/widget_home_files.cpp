@@ -31,10 +31,16 @@
 #include <QMouseEvent>
 #include <QScreen>
 #include <QWheelEvent>
-#include <QTextLayout>
+#include <QLineEdit>
+#include <QFrame>
+#include <QSortFilterProxyModel>
+#include <QToolButton>
+#include <QShortcut>
 #include <QSettings>
 #include <QTimer>
 #include <QScrollBar>
+#include <QHeaderView>
+#include <QSignalBlocker>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -45,6 +51,14 @@
 namespace Vexo {
 
 namespace {
+
+constexpr double MinZoom = -4;
+constexpr double MaxZoom = 2;
+
+double thumbnailWidth(double zoom)
+{
+    return 306 + zoom * (zoom < 0 ? 30 : 35);
+}
 
 QString localized(const char* zh, const char* en, const char* fr)
 {
@@ -115,6 +129,8 @@ struct HomeFileItem : public ListHelper::ModelItem {
     enum class Type { None, New, Open, RecentFile };
     Type type = Type::None;
     FilePath filepath;
+    QString format;
+    QString details;
     mutable QPixmap preview;
     mutable QSize previewSize;
 };
@@ -229,6 +245,14 @@ private:
             HomeFileItem item;
             const auto fi = filepathTo<QFileInfo>(recentFile.filepath);
             item.name = fi.fileName();
+            item.format = fi.suffix().toUpper();
+            item.details = localized("文件不可用", "File unavailable", "Fichier indisponible");
+            if (fi.isFile()) {
+                item.details = QStringUtils::bytesText(fi.size(), appModule->qtLocale());
+                const auto folder = fi.dir().dirName();
+                if (!folder.isEmpty())
+                    item.details += "  ·  " + folder;
+            }
             item.type = HomeFileItem::Type::RecentFile;
             item.description =
                     WidgetHomeFiles::tr(
@@ -260,11 +284,36 @@ private:
     ListHelper::DefaultModelStorage<HomeFileItem>* m_storage = nullptr;
 };
 
+class RecentFilter : public QSortFilterProxyModel {
+public:
+    using QSortFilterProxyModel::QSortFilterProxyModel;
+
+    void setQuery(const QString& text)
+    {
+        m_query = text.trimmed();
+        invalidateFilter();
+    }
+
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex& parent) const override
+    {
+        if (m_query.isEmpty())
+            return true;
+        const auto item = ListHelper::Model::itemPtrAt(sourceModel()->index(row, 0, parent));
+        return row > 0 && item && QDir::fromNativeSeparators(item->imageUrl)
+                .contains(QDir::fromNativeSeparators(m_query), Qt::CaseInsensitive);
+    }
+
+private:
+    QString m_query;
+};
+
 class HomeFilesDelegate : public ListHelper::ItemDelegate {
 public:
-    explicit HomeFilesDelegate(WidgetHomeFiles* widget)
+    HomeFilesDelegate(WidgetHomeFiles* widget, const QVariantAnimation& zoom)
         : ListHelper::ItemDelegate(widget),
-          m_widget(widget)
+          m_widget(widget),
+          m_zoom(zoom)
     {}
 
 protected:
@@ -276,54 +325,68 @@ protected:
         painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
         const QRect card = opt.rect.adjusted(8,8,-8,-8);
         painter->setClipRect(card,Qt::IntersectClip);
-        const bool hot = opt.state & QStyle::State_MouseOver;
-        painter->setPen(QColor(hot ? "#63d4bf" : "#323b47"));
-        painter->setBrush(QColor(hot ? "#283440" : "#20262f"));
-        painter->drawRoundedRect(card,9,9);
+        const bool hot = opt.state & (QStyle::State_MouseOver | QStyle::State_HasFocus);
+        const bool open = item->type == HomeFileItem::Type::Open;
+        painter->setPen(QPen(QColor(hot ? "#65dec7" : open ? "#43776f" : "#36414e"),
+                             hot ? 2 : 1, open && !hot ? Qt::DashLine : Qt::SolidLine));
+        painter->setBrush(QColor(open ? (hot ? "#21413f" : "#192e30")
+                                     : (hot ? "#293744" : "#202731")));
+        painter->drawRoundedRect(card.adjusted(1,1,-1,-1),10,10);
         const QFontMetrics fm(opt.font);
         const int line = fm.lineSpacing();
         const QRect preview = card.adjusted(12,12,-12,-2*line-24);
-        if (item->type == HomeFileItem::Type::Open) {
-            const QPoint center = preview.center();
-            painter->setPen(QPen(QColor(hot ? "#63d4bf" : "#a2b0bf"), 4, Qt::SolidLine, Qt::RoundCap));
-            painter->drawLine(center - QPoint(22,0), center + QPoint(22,0));
-            painter->drawLine(center - QPoint(0,22), center + QPoint(0,22));
+        QFont title = opt.font;
+        title.setWeight(QFont::DemiBold);
+        if (open) {
+            const QPoint center = card.center() - QPoint(0,line+6);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(QColor("#27504d"));
+            painter->drawEllipse(center,24,24);
+            painter->setPen(QPen(QColor("#7ce7d2"), 2, Qt::SolidLine, Qt::RoundCap));
+            painter->drawLine(center - QPoint(10,0), center + QPoint(10,0));
+            painter->drawLine(center - QPoint(0,10), center + QPoint(0,10));
+            QRect caption(preview.left(),center.y()+32,preview.width(),line+2);
+            painter->setFont(title);
+            painter->drawText(caption, Qt::AlignCenter, item->name);
             painter->setFont(opt.font);
-            painter->drawText(card.adjusted(0,preview.bottom()-card.top()+10,0,-8),
-                              Qt::AlignHCenter | Qt::AlignTop, item->name);
+            painter->setPen(QColor("#a9c6c4"));
+            const auto hint = localized("或拖入模型文件", "or drop files here", "ou déposez vos fichiers");
+            painter->drawText(caption.translated(0,line+5), Qt::AlignCenter,
+                              fm.elidedText(hint, Qt::ElideRight, preview.width()));
             painter->restore();
             return;
         }
         if (preview.isValid()) {
             const qreal dpr = painter->device()->devicePixelRatioF();
             const QSize size = preview.size() * dpr;
-            if (item->previewSize != size || item->preview.devicePixelRatioF() != dpr) {
+            // Reuse the cached image while moving, then resample once at rest.
+            if (item->preview.isNull() || (m_zoom.state() != QAbstractAnimation::Running
+                    && (item->previewSize != size || item->preview.devicePixelRatioF() != dpr))) {
                 const auto original = ListHelper::Model::itemPixmapAt(index);
                 item->preview = original.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
                 item->preview.setDevicePixelRatio(dpr);
                 item->previewSize = size;
             }
-            QRect dst(QPoint(), item->preview.size() / dpr);
+            QRect dst(QPoint(), item->preview.size().scaled(preview.size(), Qt::KeepAspectRatio));
             dst.moveCenter(preview.center());
-            painter->drawPixmap(dst.topLeft(), item->preview);
+            painter->drawPixmap(dst, item->preview);
         }
+        const int width = preview.width();
+        const QPoint start(preview.left(),preview.bottom()+10+fm.ascent());
+        painter->setFont(title);
+        painter->setPen(QColor("#edf2f8"));
+        painter->drawText(start,QFontMetrics(title).elidedText(item->name,Qt::ElideMiddle,width));
         painter->setFont(opt.font);
-        painter->setPen(QColor("#e2e8ef"));
-        const int width = qMax(1,preview.width());
-        QTextLayout layout(item->name,opt.font);
-        QTextOption text;
-        text.setWrapMode(QTextOption::WrapAnywhere);
-        layout.setTextOption(text);
-        layout.beginLayout();
-        auto first = layout.createLine();
-        if (first.isValid()) {
-            first.setLineWidth(width);
-            const int n = first.textLength();
-            const QPoint start(preview.left(),preview.bottom()+12+fm.ascent());
-            painter->drawText(start,item->name.left(n));
-            painter->drawText(start+QPoint(0,line),fm.elidedText(item->name.mid(n),Qt::ElideMiddle,width));
+        int offset = 0;
+        if (!item->format.isEmpty()) {
+            const auto tag = fm.elidedText(item->format,Qt::ElideRight,width/3);
+            offset = fm.horizontalAdvance(tag)+12;
+            painter->setPen(QColor("#79d8c7"));
+            painter->drawText(start+QPoint(0,line+3),tag);
         }
-        layout.endLayout();
+        painter->setPen(QColor("#a6b5c7"));
+        painter->drawText(start+QPoint(offset,line+3),
+                          fm.elidedText(item->details,Qt::ElideRight,width-offset));
         painter->restore();
     }
 
@@ -343,6 +406,7 @@ protected:
 
 private:
     WidgetHomeFiles* m_widget = nullptr;
+    const QVariantAnimation& m_zoom;
 };
 
 } // namespace
@@ -356,7 +420,52 @@ WidgetHomeFiles::WidgetHomeFiles(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
 
     auto model = new HomeFilesModel(this);
-    m_gridModel.setSourceModel(model);
+    m_recentFiles = model;
+    auto filter = new RecentFilter(this);
+    filter->setSourceModel(model);
+    m_gridModel.setSourceModel(filter);
+
+    auto tools = new QHBoxLayout;
+    tools->setContentsMargins(8,0,8,4);
+    auto search = new QLineEdit(this);
+    search->setObjectName("recentSearch");
+    search->setClearButtonEnabled(true);
+    search->setPlaceholderText(localized("搜索文件名或路径", "Search files or paths",
+                                         "Rechercher un fichier ou chemin") + "    Ctrl+F");
+    search->setAccessibleName(search->placeholderText());
+    search->setMaximumWidth(420);
+    tools->addWidget(search,1);
+    auto find = new QShortcut(QKeySequence::Find, this);
+    connect(find, &QShortcut::activated, search, [search] {
+        search->setFocus();
+        search->selectAll();
+    });
+    auto count = new QLabel(this);
+    count->setObjectName("recentCount");
+    tools->addWidget(count);
+    tools->addStretch();
+    auto zoomGroup = new QFrame(this);
+    zoomGroup->setObjectName("zoomGroup");
+    auto zoomLayout = new QHBoxLayout(zoomGroup);
+    zoomLayout->setContentsMargins(2,2,2,2);
+    zoomLayout->setSpacing(1);
+    tools->addWidget(zoomGroup);
+    const auto zoomButton = [&](const QString& text, const QString& tip) {
+        auto button = new QToolButton(zoomGroup);
+        button->setText(text);
+        button->setToolTip(tip);
+        button->setAccessibleName(tip);
+        button->setCursor(Qt::PointingHandCursor);
+        zoomLayout->addWidget(button);
+        return button;
+    };
+    auto smaller = zoomButton("−", localized("缩小缩略图", "Smaller thumbnails", "Réduire les vignettes"));
+    auto reset = zoomButton("100%", localized("恢复默认大小", "Reset size", "Taille par défaut"));
+    auto larger = zoomButton("+", localized("放大缩略图", "Larger thumbnails", "Agrandir les vignettes"));
+    connect(smaller, &QToolButton::clicked, this, [this]{ setZoom(m_targetZoom-1); });
+    connect(reset, &QToolButton::clicked, this, [this]{ setZoom(0); });
+    connect(larger, &QToolButton::clicked, this, [this]{ setZoom(m_targetZoom+1); });
+    layout->addLayout(tools);
 
     m_gridView = new GridHelper::View(this);
     m_gridView->setModel(&m_gridModel);
@@ -365,21 +474,70 @@ WidgetHomeFiles::WidgetHomeFiles(QWidget* parent)
     m_gridView->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_gridView, &QWidget::customContextMenuRequested, this, &WidgetHomeFiles::editRecentFile);
     m_gridView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_zoom = qBound(-2,QSettings().value("studio/gridZoom",0).toInt(),2);
+    m_gridView->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_targetZoom = m_zoom = qBound(MinZoom, QSettings().value("studio/gridZoom", 0).toDouble(), MaxZoom);
+    const auto refreshZoom = [this, smaller, larger, reset] {
+        smaller->setEnabled(m_targetZoom > MinZoom);
+        larger->setEnabled(m_targetZoom < MaxZoom);
+        reset->setText(QString::number(qRound(100 * thumbnailWidth(m_targetZoom) / thumbnailWidth(0))) + "%");
+    };
+    refreshZoom();
+    connect(&m_zoomAnimation, &QVariantAnimation::stateChanged, this, refreshZoom);
+    m_zoomAnimation.setDuration(160);
+    m_zoomAnimation.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&m_zoomAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        m_zoom = value.toDouble();
+        reflow();
+    });
+    connect(&m_zoomAnimation, &QVariantAnimation::finished, this, [this] {
+        m_gridView->viewport()->update();
+        QSettings().setValue("studio/gridZoom", m_targetZoom);
+    });
     m_hoverTip = new QLabel(this, Qt::ToolTip | Qt::WindowTransparentForInput);
     m_hoverTip->setAttribute(Qt::WA_ShowWithoutActivating);
     m_hoverTip->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_hoverTip->setTextFormat(Qt::RichText);
     m_hoverTip->setStyleSheet("QLabel { background:#101319; color:white; border:1px solid #404952; padding:6px; }");
     m_hoverTimer.setSingleShot(true);
-    m_hoverTimer.setInterval(100);
+    m_hoverTimer.setInterval(450);
     connect(&m_hoverTimer, &QTimer::timeout, this, &WidgetHomeFiles::showHover);
     connect(&m_gridModel, &QAbstractItemModel::modelAboutToBeReset, this, &WidgetHomeFiles::hideHover);
     connect(m_gridView->verticalScrollBar(), &QScrollBar::valueChanged, this, &WidgetHomeFiles::hideHover);
     m_gridView->viewport()->installEventFilter(this);
     layout->addWidget(m_gridView);
+    auto empty = new QLabel(localized("没有匹配的文件，请更换关键词或清空搜索",
+                                    "No matching files. Try another search or clear the field.",
+                                    "Aucun résultat. Modifiez ou effacez la recherche."), this);
+    empty->setObjectName("emptySearch");
+    empty->setWordWrap(true);
+    empty->setAlignment(Qt::AlignCenter);
+    layout->addWidget(empty,1);
+    const auto refresh = [=] {
+        const int total = model->rowCount({}) - 1;
+        const int rows = filter->rowCount();
+        const QString number = search->text().trimmed().isEmpty() ? QString::number(total)
+                                                                 : QString("%1 / %2").arg(rows).arg(total);
+        count->setText(localized("%1 项", "%1 items", "%1 éléments").arg(number));
+        empty->setVisible(rows == 0);
+        m_gridView->setVisible(rows != 0);
+    };
+    connect(search, &QLineEdit::textChanged, this, [=](const QString& text) {
+        filter->setQuery(text);
+        m_gridView->scrollToTop();
+        refresh();
+    });
+    connect(filter, &QAbstractItemModel::modelReset, this, refresh);
+    connect(search, &QLineEdit::returnPressed, this, [this, filter, search] {
+        if (!search->text().trimmed().isEmpty() && filter->rowCount() == 1) {
+            const auto item = static_cast<const HomeFileItem*>(
+                    ListHelper::Model::itemPtrAt(filter->index(0, 0)));
+            if (item && item->type == HomeFileItem::Type::RecentFile)
+                emit recentFileOpenRequested(filepathTo<QFileInfo>(item->filepath));
+        }
+    });
+    refresh();
 
-    m_gridDelegate = new HomeFilesDelegate(this);
+    m_gridDelegate = new HomeFilesDelegate(this, m_zoomAnimation);
     m_gridDelegate->setItemSize(m_gridView->itemSize());
     m_gridDelegate->setItemPixmapSize(Thumbnail::renderSize());
     m_gridView->setItemDelegate(m_gridDelegate);
@@ -455,22 +613,50 @@ void WidgetHomeFiles::editRecentFile(const QPoint& pos)
     }
 }
 
+void WidgetHomeFiles::setZoom(double zoom)
+{
+    const double target = qBound(MinZoom, zoom, MaxZoom);
+    if (target == m_targetZoom)
+        return;
+    m_targetZoom = target;
+    m_zoomAnimation.stop();
+    {
+        const QSignalBlocker blocker(&m_zoomAnimation);
+        m_zoomAnimation.setStartValue(m_zoom);
+        m_zoomAnimation.setEndValue(target);
+        m_zoomAnimation.setCurrentTime(0);
+    }
+    m_zoomAnimation.start();
+}
+
 void WidgetHomeFiles::reflow()
 {
-    const int w = m_gridView->width() - m_gridView->verticalScrollBar()->sizeHint().width();
-    if (w < 32) return;
-    // Keep every zoom step monotone, including near column breakpoints.
-    const int normal = qBound(290,w / qMax(1,w / 306)-16,330);
-    const int target = m_zoom > 0 ? normal + (360-normal)*m_zoom/2
-                                  : normal + (normal-260)*m_zoom/2;
-    const int columns = qMax(1,w / (target+16));
-    const int cell = qMin(w, target+16);
-    const int height = qRound((cell-40)*0.62)+2*m_gridView->fontMetrics().lineSpacing()+52;
+    // Keep column breakpoints independent of scrollbar visibility. Stretch
+    // distributes the actual viewport width, including any leftover pixels.
+    const int width = m_gridView->maximumViewportSize().width();
+    if (width < 40)
+        return;
+
+    const double target = thumbnailWidth(m_zoom);
+    const int columns = qMax(1, qRound(width / target));
+    // Animate preview height continuously even between column changes.
+    const int height = qRound((qMin(double(width), target) - 40) * 0.62)
+            + 2 * m_gridView->fontMetrics().lineSpacing() + 52;
+    const QSize size(width / columns, height);
+    const int oldColumns = m_gridModel.columnCount({});
+    if (columns == oldColumns && size == m_gridView->itemSize())
+        return;
+
+    auto scroll = m_gridView->verticalScrollBar();
+    const int oldHeight = m_gridView->itemSize().height();
+    const int firstItem = scroll->value() / oldHeight * oldColumns;
+    const double offset = double(scroll->value() % oldHeight) / oldHeight;
     m_gridModel.setColumnCount(columns);
-    const QSize size(cell,height);
-    if (m_gridView->itemSize()!=size) {
-        m_gridView->setItemSize(size);
-        m_gridDelegate->setItemSize(size);
+    m_gridView->setItemSize(size);
+    m_gridDelegate->setItemSize(size);
+    if (firstItem || offset > 0) {
+        m_gridView->doItemsLayout();
+        scroll->setValue(qRound((firstItem / columns + offset) * height));
     }
 }
 
@@ -564,14 +750,8 @@ bool WidgetHomeFiles::eventFilter(QObject* obj,QEvent* ev)
         if (ev->type()==QEvent::Wheel) {
             auto wheel = static_cast<QWheelEvent*>(ev);
             if (wheel->modifiers() & Qt::ControlModifier) {
-                m_wheel += wheel->angleDelta().y();
-                const int steps = m_wheel / 120;
-                m_wheel %= 120;
-                if (steps) {
-                    m_zoom = qBound(-2,m_zoom+steps,2);
-                    QSettings().setValue("studio/gridZoom",m_zoom);
-                    reflow();
-                }
+                const int delta = wheel->angleDelta().y() ? wheel->angleDelta().y() : wheel->pixelDelta().y();
+                setZoom(m_targetZoom + delta / 120.0);
                 wheel->accept();
                 return true;
             }
@@ -583,7 +763,7 @@ bool WidgetHomeFiles::eventFilter(QObject* obj,QEvent* ev)
 void WidgetHomeFiles::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
-    auto homeFilesModel = static_cast<HomeFilesModel*>(m_gridModel.sourceModel());
+    auto homeFilesModel = static_cast<HomeFilesModel*>(m_recentFiles);
     homeFilesModel->reload();
     reflow();
 }

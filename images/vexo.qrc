@@ -1,5 +1,13 @@
 <RCC>
     <qresource prefix="/images">
+        <file>cube/home.svg</file>
+        <file>cube/menu.svg</file>
+        <file>cube/ccw.svg</file>
+        <file>cube/cw.svg</file>
+        <file>cube/up.svg</file>
+        <file>cube/down.svg</file>
+        <file>cube/left.svg</file>
+        <file>cube/right.svg</file>
         <file>appicon_256.png</file>
         <file>appicon_128.png</file>
         <file>appicon_16.png</file>
@@ -126,6 +134,8 @@
         <file>menu/document.svg</file>
         <file>menu/clear.svg</file>
         <file>menu/checked.svg</file>
+        <file>menu/step-up.svg</file>
+        <file>menu/step-down.svg</file>
         <file>toolbar/Expand.svg</file>
         <file>toolbar/Grid.svg</file>
         <file>toolbar/ClipPlane.svg</file>

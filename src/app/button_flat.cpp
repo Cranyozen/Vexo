@@ -111,14 +111,13 @@ void ButtonFlat::setCheckedBrush(const QBrush& brush)
 
 const QBrush& ButtonFlat::backgroundBrush() const
 {
-    return this->palette().button();
+    return m_backgroundBrush;
 }
 
 void ButtonFlat::setBackgroundBrush(const QBrush& brush)
 {
-    QPalette pal = this->palette();
-    pal.setBrush(QPalette::Button, brush);
-    this->setPalette(pal);
+    m_backgroundBrush = brush;
+    update();
 }
 
 void ButtonFlat::paintEvent(QPaintEvent*)
@@ -126,15 +125,12 @@ void ButtonFlat::paintEvent(QPaintEvent*)
     QPainter painter(this);
     const QRect frame = this->frameGeometry();
     const QRect surface(0, 0, frame.width(), frame.height());
-    //const QPoint mousePos = this->mapFromGlobal(QCursor::pos());
     const bool isEnabled = this->isEnabled();
-
-    if (isEnabled && this->isChecked())
-        painter.fillRect(surface, m_checkedBrush);
-    else if (isEnabled && m_isMouseHover)
-        painter.fillRect(surface, m_hoverBrush);
-    else
-        painter.fillRect(surface, this->backgroundBrush());
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(isEnabled && isChecked() ? m_checkedBrush :
+                     isEnabled && m_isMouseHover ? m_hoverBrush : m_backgroundBrush);
+    painter.drawRoundedRect(surface.adjusted(1,1,-1,-1), 6, 6);
 
     const QRect iconRect(
         (surface.width() - m_iconSize.width()) / 2,

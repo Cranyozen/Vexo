@@ -67,6 +67,7 @@ private:
     QSize m_iconSize;
     QBrush m_hoverBrush;
     QBrush m_checkedBrush;
+    QBrush m_backgroundBrush;
     QAction* m_defaultAction = nullptr;
     QVariant m_data;
 };
