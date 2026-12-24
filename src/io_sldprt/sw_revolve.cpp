@@ -3,6 +3,11 @@
 // Field conventions: Parasolid XT Format Reference (2006), schema 13006.
 // SW framing: github.com/blussyya/sldprt-format-research/blob/main/format/3-parasolid-body.md
 #include "sw_revolve.h"
+#include <GeomAPI_IntSS.hxx>
+#include <gp_Vec2d.hxx>
+#include <GeomAPI_ProjectPointOnCurve.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <TColStd_Array2OfReal.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_CylindricalSurface.hxx>
@@ -531,50 +536,218 @@ gp_Ax3 axes(const Node& n)
     return gp_Ax3(gp_Pnt(n.xyz(7)*1000),gp_Dir(n.xyz(10)),gp_Dir(n.xyz(n.type==50 ? 13 : 14)));
 }
 
+// XT homogeneous tuples contain weighted coordinates followed by w.
+// Keep spline parameters in their native domain, converting only XYZ to mm.
+struct KnotVector {
+    TColStd_Array1OfReal knots;
+    TColStd_Array1OfInteger mult;
+    KnotVector(const Graph& g, int k, int m, int n, int degree, bool periodic)
+        : knots(1,n), mult(1,n)
+    {
+        const auto& values=g.get(k,128).values;
+        const auto& counts=g.get(m,127).values;
+        require(values.size()==n && counts.size()==n);
+        for (int i=1; i<=n; ++i) {
+            knots(i)=values[i-1];
+            mult(i)=int(counts[i-1]);
+            require(i==1 || knots(i)>knots(i-1));
+            const bool end=!periodic && (i==1 || i==n);
+            require(mult(i)>0 && mult(i)<=degree+int(end));
+        }
+        if (periodic)
+            require(mult(1)==mult(n));
+    }
+};
+
+Handle(Geom_BSplineSurface) nurbsSurface(const Graph& g, const Node& owner)
+{
+    const auto& s=g.get(owner.link(7),126);
+    require(s.f[2]>=1 && s.f[2]<=25 && s.f[3]>=1 && s.f[3]<=25 &&
+            s.f[4]>s.f[2] && s.f[5]>s.f[3] && s.f[4]*s.f[5]<=21845 &&
+            s.f[8]>=2 && s.f[8]<=s.f[4]+1 && s.f[9]>=2 && s.f[9]<=s.f[5]+1 &&
+            s.f[0]<=1 && s.f[1]<=1 && s.f[10]<=1 && s.f[14]==3+s.f[10]);
+    const int nu=s.link(4), nv=s.link(5), dim=s.link(14);
+    const auto& data=g.get(s.link(15),45).values;
+    require(data.size()==nu*nv*dim);
+    KnotVector u(g,s.link(18),s.link(16),s.link(8),s.link(2),s.link(0));
+    KnotVector v(g,s.link(19),s.link(17),s.link(9),s.link(3),s.link(1));
+    TColgp_Array2OfPnt points(1,nu,1,nv);
+    TColStd_Array2OfReal weights(1,nu,1,nv);
+    for (int i=1; i<=nu; ++i) {
+        for (int j=1; j<=nv; ++j) {
+            const int p=((i-1)*nv+j-1)*dim;
+            const double weight=dim==4 ? data[p+3] : 1.;
+            require(weight>1e-12 && weight<1e12);
+            weights(i,j)=weight;
+            points(i,j).SetCoord(data[p]*1000/weight,data[p+1]*1000/weight,data[p+2]*1000/weight);
+            require(points(i,j).XYZ().Modulus()<1e7);
+        }
+    }
+    Handle(Geom_BSplineSurface) result=new Geom_BSplineSurface(points,weights,u.knots,v.knots,
+        u.mult,v.mult,s.link(2),s.link(3),s.link(0),s.link(1));
+    require(!s.link(11) || result->IsUClosed());
+    require(!s.link(12) || result->IsVClosed());
+    return result;
+}
+
+TopoDS_Edge trimmedSpline(const Graph& g, const Node& trim, const Node& basis,
+                          const gp_Pnt& a, const gp_Pnt& b)
+{
+    const auto& s=g.get(basis.link(7),136);
+    require(trim.type==133 && s.f[0]>=1 && s.f[0]<=25 && s.f[1]>s.f[0] && s.f[1]<=4096 &&
+            s.f[7]<=1 && s.f[2]==3+s.f[7] && s.f[3]>=2 && s.f[3]<=s.f[1]+1 && s.f[5]<=1);
+    const auto& data=g.get(s.link(9),45).values;
+    const int n=s.link(1), dim=s.link(2);
+    require(data.size()==dim*n);
+    KnotVector kv(g,s.link(11),s.link(10),s.link(3),s.link(0),s.link(5));
+    TColgp_Array1OfPnt poles(1,n);
+    TColStd_Array1OfReal weights(1,n);
+    for (int i=1; i<=n; ++i) {
+        const int p=dim*(i-1);
+        const double weight=dim==4 ? data[p+3] : 1.;
+        require(weight>1e-12 && weight<1e12);
+        weights(i)=weight;
+        poles(i).SetCoord(data[p]*1000/weight,data[p+1]*1000/weight,data[p+2]*1000/weight);
+        require(poles(i).XYZ().Modulus()<1e7);
+    }
+    Handle(Geom_BSplineCurve) line=new Geom_BSplineCurve(poles,weights,kv.knots,kv.mult,s.link(0),s.link(5));
+    double lo=trim.f[14], hi=trim.f[15];
+    if (line->IsPeriodic()) {
+        if (hi<lo)
+            hi+=line->Period();
+        require(hi>lo && hi-lo<=line->Period());
+        line->Segment(lo,hi);
+        lo=line->FirstParameter();
+        hi=line->LastParameter();
+    }
+    require(lo<hi && lo>=line->FirstParameter() && hi<=line->LastParameter());
+    auto e=BRepBuilderAPI_MakeEdge(line,lo,hi).Edge();
+    if (line->Value(lo).Distance(b)<1e-6 && line->Value(hi).Distance(a)<1e-6)
+        e.Reverse();
+    else
+        require(line->Value(lo).Distance(a)<1e-6 && line->Value(hi).Distance(b)<1e-6);
+    return e;
+}
+
+Handle(Geom_Surface) intersectionSupport(const Graph& g, int id)
+{
+    const auto& n=record(g,id);
+    if (n.type==124)
+        return nurbsSurface(g,n);
+    if (n.type==50)
+        return new Geom_Plane(axes(n));
+    if (n.type==51)
+        return new Geom_CylindricalSurface(axes(n),n.f[13]*1000);
+    if (n.type==53)
+        return new Geom_SphericalSurface(gp_Ax3(gp_Pnt(n.xyz(7)*1000),gp_Dir(n.xyz(11)),
+                                                gp_Dir(n.xyz(14))),n.f[10]*1000);
+    throw std::runtime_error("Unsupported intersection surface");
+}
+
+// Match a unique open branch to both topological vertices, then check the
+// trimmed curve against both supports before allowing it into a shared wire.
+TopoDS_Edge surfaceIntersection(const Handle(Geom_Surface)& x, const Handle(Geom_Surface)& y,
+                                const gp_Pnt& a, const gp_Pnt& b)
+{
+    constexpr double tol=1e-6;
+    require(a.Distance(b)>tol);
+    GeomAPI_IntSS solver(x,y,1e-8);
+    require(solver.IsDone() && solver.NbLines()<=64);
+    TopoDS_Edge result;
+    for (int i=1; i<=solver.NbLines(); ++i) {
+        const auto line=solver.Line(i);
+        GeomAPI_ProjectPointOnCurve p(a,line), q(b,line);
+        if (!p.NbPoints() || !q.NbPoints() || p.LowerDistance()>tol || q.LowerDistance()>tol)
+            continue;
+        require(result.IsNull() && !line->IsClosed());
+        const double first=p.LowerDistanceParameter(), last=q.LowerDistanceParameter();
+        for (int j=1; j<32; ++j) {
+            const auto pt=line->Value(first+(last-first)*j/32.);
+            for (const auto& support : {x,y}) {
+                GeomAPI_ProjectPointOnSurf projection(pt,support);
+                require(projection.NbPoints() && projection.LowerDistance()<tol);
+            }
+        }
+        result=BRepBuilderAPI_MakeEdge(line,std::min(first,last),std::max(first,last)).Edge();
+        if (first>last)
+            result.Reverse();
+    }
+    require(!result.IsNull());
+    return result;
+}
+
 // Plane UV coordinates are lengths. Cylinders use radians and axial length.
 TopoDS_Edge uvEdge(const Graph& g, const Node& fin, int surface,
-                   const Handle(Geom_Surface)& support, const gp_Pnt& a, const gp_Pnt& b)
+                   const Handle(Geom_Surface)& support, const gp_Pnt& a, const gp_Pnt& b,
+                   const gp_Pnt2d* previous=nullptr, gp_Pnt2d* next=nullptr)
 {
     const auto& trim=g.get(fin.link(7),133);
     const auto& sp=g.get(trim.link(7),137);
-    require(sp.link(7)==surface && trim.f[14]<trim.f[15]);
+    require(sp.link(7)==surface && trim.f[14]!=trim.f[15]);
     const auto& s=g.get(g.get(sp.link(8),134).link(7),136);
     require(s.f[0]>=1 && s.f[0]<=25 && s.f[1]>s.f[0] && s.f[1]<=4096 &&
-            s.f[2]==2 && s.f[3]>=2 && s.f[3]<=s.f[1] && !s.link(5) && !s.link(7));
+            s.f[7]<=1 && s.f[2]==2+s.f[7] && s.f[3]>=2 && s.f[3]<=s.f[1]+1 && s.f[5]<=1);
     const auto& data=g.get(s.link(9),45).values;
-    const auto& mult=g.get(s.link(10),127).values;
-    const auto& knots=g.get(s.link(11),128).values;
-    const int n=s.link(1), k=s.link(3);
-    require(data.size()==2*n && mult.size()==k && knots.size()==k);
+    const int n=s.link(1), dim=s.link(2);
+    require(data.size()==dim*n);
+    KnotVector kv(g,s.link(11),s.link(10),s.link(3),s.link(0),s.link(5));
     TColgp_Array1OfPnt2d poles(1,n);
-    TColStd_Array1OfReal values(1,k);
-    TColStd_Array1OfInteger counts(1,k);
-    double scale=1000, offset=0;
+    TColStd_Array1OfReal weights(1,n);
+    for (int i=1; i<=n; ++i) {
+        weights(i)=dim==3 ? data[dim*i-1] : 1.;
+        require(weights(i)>1e-12 && weights(i)<1e12);
+    }
+    double scale=1000, scaleV=1000, offset=0;
     if (auto cylinder=Handle(Geom_CylindricalSurface)::DownCast(support); !cylinder.IsNull()) {
         const auto frame=axes(g.get(surface,51));
         scale=1;
         offset=cylinder->Position().XDirection().AngleWithRef(frame.XDirection(),frame.Direction());
         const double tau=2*std::acos(-1.);
-        offset-=tau*std::floor((data.front()+offset)/tau);
+        offset-=tau*std::floor((data.front()/weights(1)+offset)/tau);
     }
+    else if (support->IsKind(STANDARD_TYPE(Geom_BSplineSurface)))
+        scale=scaleV=1;
     else
         require(support->IsKind(STANDARD_TYPE(Geom_Plane)));
-    for (int i=1; i<=n; ++i)
-        poles(i).SetCoord(data[2*i-2]*scale+offset,data[2*i-1]*1000);
-    for (int i=1; i<=k; ++i) {
-        values(i)=knots[i-1];
-        counts(i)=int(mult[i-1]);
+    for (int i=1; i<=n; ++i) {
+        const int pos=dim*(i-1);
+        poles(i).SetCoord(data[pos]*scale/weights(i)+offset,data[pos+1]*scaleV/weights(i));
+        require(poles(i).XY().Modulus()<1e9);
     }
-    Handle(Geom2d_BSplineCurve) uv=new Geom2d_BSplineCurve(poles,values,counts,s.link(0));
-    require(trim.f[14]>=uv->FirstParameter() && trim.f[15]<=uv->LastParameter());
-    auto e=BRepBuilderAPI_MakeEdge(uv,support,trim.f[14],trim.f[15]).Edge();
-    require(BRepLib::BuildCurve3d(e,1e-8));
-    const auto start=uv->Value(trim.f[14]), end=uv->Value(trim.f[15]);
+    Handle(Geom2d_BSplineCurve) uv=new Geom2d_BSplineCurve(poles,weights,kv.knots,kv.mult,s.link(0),s.link(5));
+    double lo=trim.f[14], hi=trim.f[15];
+    if (uv->IsPeriodic()) {
+        const double period=uv->Period();
+        if (hi<lo)
+            hi+=period;
+        require(hi>lo && hi-lo<=period);
+        uv->Segment(lo,hi);
+        lo=uv->FirstParameter();
+        hi=uv->LastParameter();
+    }
+    require(lo<hi && lo>=uv->FirstParameter() && hi<=uv->LastParameter());
+
+    const auto start=uv->Value(lo), end=uv->Value(hi);
     const auto p=support->Value(start.X(),start.Y()), q=support->Value(end.X(),end.Y());
-    if (p.Distance(b)<1e-6 && q.Distance(a)<1e-6)
+    const bool reversed=p.Distance(b)<1e-6 && q.Distance(a)<1e-6;
+    require(reversed || (p.Distance(a)<1e-6 && q.Distance(b)<1e-6));
+    // Translate a whole pcurve, preserving its winding and control polygon.
+    // Wrapping individual poles would change the shape at a seam.
+    if (previous) {
+        const auto origin=reversed ? end : start;
+        const double du=support->IsUPeriodic() ? support->UPeriod() : 0;
+        const double dv=support->IsVPeriodic() ? support->VPeriod() : 0;
+        const double dx=du ? du*std::round((previous->X()-origin.X())/du) : 0;
+        const double dy=dv ? dv*std::round((previous->Y()-origin.Y())/dv) : 0;
+        if (dx || dy)
+            uv->Translate(gp_Vec2d(dx,dy));
+    }
+    if (next)
+        *next=uv->Value(reversed ? lo : hi);
+    auto e=BRepBuilderAPI_MakeEdge(uv,support,lo,hi).Edge();
+    require(BRepLib::BuildCurve3d(e,1e-8));
+    if (reversed)
         e.Reverse();
-    else
-        require(p.Distance(a)<1e-6 && q.Distance(b)<1e-6);
     return e;
 }
 
@@ -644,7 +817,7 @@ TopoDS_Shape complexBodies(Graph& g)
             const auto& face=g.get(id,14);
             require(faces.size()<512 && faces.insert(id).second && face.link(6)==shell);
             const auto& s=record(g,face.link(7));
-            require(s.type>=50 && s.type<=53);
+            require((s.type>=50 && s.type<=53) || s.type==124);
             std::vector<std::vector<int>> rings;
             gp_XYZ sum(0,0,0);
             int count=0;
@@ -701,7 +874,11 @@ TopoDS_Shape complexBodies(Graph& g)
                 continue;
             }
             Handle(Geom_Surface) surface;
-            if (s.type==50)
+            if (s.type==124) {
+                require(rings.size()==1);
+                surface=nurbsSurface(g,s);
+            }
+            else if (s.type==50)
                 surface=new Geom_Plane(axes(s));
             else {
                 require(count && rings.size()==1);
@@ -715,20 +892,24 @@ TopoDS_Shape complexBodies(Graph& g)
             std::vector<std::pair<double,TopoDS_Wire>> wires;
             for (const auto& ring : rings) {
                 BRepBuilderAPI_MakeWire wire;
+                gp_Pnt2d previous;
+                bool connected=false;
                 for (int f : ring) {
                     const auto& fin=g.get(f,17);
                     const auto& edge=g.get(fin.link(6),16);
                     const auto& curve=record(g,edge.link(6));
                     TopoDS_Edge e;
+                    const bool hasUV=fin.link(4) && fin.link(7);
                     if (!fin.link(4)) {
                         require(ring.size()==1 && curve.type==31 && s.type==50);
                         e=BRepBuilderAPI_MakeEdge(gp_Circ(axesCircle(curve),curve.f[16]*1000)).Edge();
                     }
                     else {
                         const auto a=vertexPoint(g,g.get(fin.link(3),17)), b=vertexPoint(g,fin);
+                        const auto& basis=curve.type==133 ? record(g,curve.link(7)) : curve;
                         if (fin.link(7)) {
-                            require(s.type==50 || s.type==51);
-                            e=uvEdge(g,fin,face.link(7),surface,a,b);
+                            require(s.type==50 || s.type==51 || s.type==124);
+                            e=uvEdge(g,fin,face.link(7),surface,a,b,connected ? &previous : nullptr,&previous);
                         }
                         else if (curve.type==31) {
                             const gp_Circ circle(axesCircle(curve),curve.f[16]*1000);
@@ -737,32 +918,32 @@ TopoDS_Shape complexBodies(Graph& g)
                             else
                                 e=TopoDS::Edge(BRepBuilderAPI_MakeEdge(circle,b,a).Edge().Reversed());
                         }
-                        else if (curve.type==38) {
-                            require(s.type==51 && (curve.link(7)==face.link(7) || curve.link(8)==face.link(7)));
+                        else if (basis.type==38) {
+                            require(basis.link(7)==face.link(7) || basis.link(8)==face.link(7));
                             auto& stored=intersections[fin.link(6)];
-                            if (stored.IsNull())
-                                e=stored=crossEdge(g,curve,a,b);
+                            if (stored.IsNull()) {
+                                const auto& x=record(g,basis.link(7));
+                                const auto& y=record(g,basis.link(8));
+                                if (x.type==51 && y.type==51 && x.f[13]<y.f[13] &&
+                                    std::abs(axes(x).Direction().Dot(axes(y).Direction()))<1e-12)
+                                    e=stored=crossEdge(g,basis,a,b);
+                                else
+                                    e=stored=surfaceIntersection(intersectionSupport(g,basis.link(7)),
+                                                                 intersectionSupport(g,basis.link(8)),a,b);
+                            }
                             else
                                 e=TopoDS::Edge(stored.Reversed());
                         }
+                        else if (basis.type==134)
+                            e=trimmedSpline(g,curve,basis,a,b);
                         else {
-                            const auto& basis=curve.type==133 ? record(g,curve.link(7)) : curve;
-                            if (basis.type==30) {
-                                const gp_Lin line(gp_Pnt(basis.xyz(7)*1000),gp_Dir(basis.xyz(10)));
-                                require(line.Distance(a)<1e-6 && line.Distance(b)<1e-6);
-                            }
-                            else {
-                                require(basis.type==134);
-                                const auto& bs=g.get(basis.link(7),136);
-                                const auto& poles=g.get(bs.link(9),45).values;
-                                require(bs.f[2]==3 && poles.size()==3*bs.f[1] && !bs.link(7));
-                                const gp_Lin line(a,gp_Dir(gp_Vec(a,b)));
-                                for (size_t i=0; i<poles.size(); i+=3)
-                                    require(line.Distance(gp_Pnt(poles[i]*1000,poles[i+1]*1000,poles[i+2]*1000))<1e-6);
-                            }
+                            require(basis.type==30);
+                            const gp_Lin line(gp_Pnt(basis.xyz(7)*1000),gp_Dir(basis.xyz(10)));
+                            require(line.Distance(a)<1e-6 && line.Distance(b)<1e-6);
                             e=BRepBuilderAPI_MakeEdge(a,b).Edge();
                         }
                     }
+                    connected=hasUV;
                     wire.Add(e);
                     require(wire.IsDone());
                 }
@@ -1014,9 +1195,8 @@ TopoDS_Shape readRevolution(const Buffer& partition)
         if (preview && std::string_view(preview)=="1")
             return splinePreview(graph);
     }
-    if (graph.counts[38] || graph.counts[137])
+    if (graph.counts[38] || graph.counts[137] || graph.counts[124])
         return complexBodies(graph);
-    require(!graph.counts[124]);
     if (graph.counts[30] || (graph.counts[51] > 2 && !graph.counts[52]))
         return trimmedSolid(graph);
     return build(graph);
