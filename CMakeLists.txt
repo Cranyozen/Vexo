@@ -889,14 +889,8 @@ endif()
 add_custom_target(
     OtherFiles SOURCES
     .github/CI_OVERVIEW.md
-    .github/FUNDING.yml
     .github/sonar/project.properties
-    .github/workflows/ci_linux_arch.yml
-    .github/workflows/ci_linux_fedora.yml
-    .github/workflows/ci_linux_ubuntu.yml
-    .github/workflows/ci_linux_ubuntu_armv7.yml
-    .github/workflows/ci_macos.yml
-    .github/workflows/ci_macos_conda.yml
+    .github/workflows/ci_desktop.yml
     .github/workflows/ci_windows.yml
     .github/workflows/sonar.yml
     images/credits.txt

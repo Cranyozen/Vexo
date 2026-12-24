@@ -1,0 +1,140 @@
+name: Linux and macOS
+
+on:
+  push:
+    paths-ignore:
+      - '**/*.md'
+      - 'doc/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Vexo ${{ matrix.platform }} Qt6 Release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            platform: ubuntu-26.04-x64
+          - os: ubuntu-26.04-arm
+            platform: ubuntu-26.04-arm64
+          - os: macos-latest
+            platform: macos-arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      PACKAGE: Vexo-${{ matrix.platform }}-Release
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ubuntu dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-base-private-dev qt6-svg-dev \
+            libqt6opengl6-dev libxcb-cursor0 libocct-data-exchange-dev \
+            libocct-draw-dev occt-misc libtbb-dev libxi-dev libassimp-dev \
+            xvfb xauth locales dpkg-dev
+          sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install qt@6 assimp
+          # Keep OCCT on the supported 7.9.3 formula.
+          brew tap-new local/pinned
+          formula="$(brew --repo local/pinned)/Formula/opencascade.rb"
+          curl -fsSL https://raw.githubusercontent.com/Homebrew/homebrew-core/a8a19dc560345e127253bf8f20c53e8d2ffabdf3/Formula/o/opencascade.rb -o "$formula"
+          sed -i '' '/no_autobump!/d' "$formula"
+          brew install local/pinned/opencascade
+          echo "CMAKE_PREFIX_PATH=$(brew --prefix qt@6):$(brew --prefix local/pinned/opencascade)" >> "$GITHUB_ENV"
+
+      - name: Build GUI, converter and tests
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=ON \
+            -DVexo_BuildApp=ON -DVexo_BuildConvCli=ON \
+            -DVexo_BuildPluginAssimp=ON -DCMAKE_REQUIRE_FIND_PACKAGE_assimp=ON \
+            -DVexo_BuildTests=ON
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            jobs=$(nproc)
+          else
+            jobs=$(sysctl -n hw.ncpu)
+          fi
+          cmake --build build --parallel "$jobs" --target vexo vexo-conv test-vexo
+
+      - name: Run unit tests
+        run: |
+          display=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            display=(xvfb-run -a)
+          fi
+          "${display[@]}" ctest --test-dir build --output-on-failure --no-tests=error
+
+      - name: Package Ubuntu application
+        if: runner.os == 'Linux'
+        run: |
+          install -Dm755 build/vexo build/vexo-conv -t pkg/usr/bin
+          install -Dm644 images/appicon_256.png pkg/usr/share/icons/hicolor/256x256/apps/vexo.png
+          install -Dm644 LICENSE.txt pkg/usr/share/doc/vexo/copyright
+          mkdir -p pkg/usr/share/applications pkg/DEBIAN debian
+          cat > pkg/usr/share/applications/vexo.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Vexo
+          Exec=vexo
+          Icon=vexo
+          Categories=Graphics;3DGraphics;
+          EOF
+          # dpkg-shlibdeps needs a Debian source tree to resolve linked libraries.
+          printf 'Source: vexo\n\nPackage: vexo\nArchitecture: any\n' > debian/control
+          deps=$(dpkg-shlibdeps -O pkg/usr/bin/vexo pkg/usr/bin/vexo-conv)
+          version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt)
+          cat > pkg/DEBIAN/control <<EOF
+          Package: vexo
+          Version: ${version:?}+${GITHUB_RUN_NUMBER}
+          Architecture: $(dpkg --print-architecture)
+          Maintainer: Vexo <Cranyozen@users.noreply.github.com>
+          Depends: ${deps#shlibs:Depends=}, qt6-qpa-plugins, libqt6svg6, occt-misc
+          Description: Vexo 3D CAD viewer and converter
+          EOF
+          dpkg-deb --root-owner-group --build pkg "$PACKAGE.deb"
+          dpkg-deb --info "$PACKAGE.deb"
+          sudo apt-get install -y "./$PACKAGE.deb"
+          xvfb-run -a /usr/bin/vexo --version
+          xvfb-run -a /usr/bin/vexo-conv --version
+          echo "artifact=$PACKAGE.deb" >> "$GITHUB_ENV"
+
+      - name: Deploy and sign macOS application
+        if: runner.os == 'macOS'
+        run: |
+          app=build/vexo.app
+          cli="$app/Contents/MacOS/vexo-conv"
+          test -x "$app/Contents/MacOS/vexo"
+          cp build/vexo-conv "$cli"
+          cp LICENSE.txt "$app/Contents/Resources/"
+          macdeployqt "$app" -executable="$cli" -always-overwrite
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/vexo" --version
+          "$cli" --version
+          ditto -c -k --keepParent "$app" "$PACKAGE.zip"
+          echo "artifact=$PACKAGE.zip" >> "$GITHUB_ENV"
+
+      - name: Upload application
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE }}
+          path: ${{ env.artifact }}
+          if-no-files-found: error
+          compression-level: 0
