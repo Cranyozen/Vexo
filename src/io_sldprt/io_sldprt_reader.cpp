@@ -2,6 +2,11 @@
 #include "io_sldprt_reader.h"
 #include "sw_revolve.h"
 #include <Standard_Failure.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepGProp.hxx>
+#include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
 #include "puff/puff.h"
 #include "../base/brep_utils.h"
 #include "../base/caf_utils.h"
@@ -689,6 +694,48 @@ OccHandle<Image_Texture> localTexture(SwTexture texture)
 }
 #endif
 
+// Some partitions retain other configurations as independent solids.
+// Never combine them or guess from body order.
+template<class Parts>
+TopoDS_Shape visibleSolid(const TopoDS_Shape& candidates, const Parts& parts)
+{
+    Bnd_Box display;
+    double volume=0;
+    for (const auto& part : parts) {
+        for (const auto& group : part.meshes) {
+            const auto& mesh=group.second;
+            for (int i=1; i<=mesh->NbTriangles(); ++i) {
+                int a,b,c;
+                mesh->Triangle(i).Get(a,b,c);
+                const auto p=mesh->Node(a), q=mesh->Node(b), r=mesh->Node(c);
+                display.Add(p);
+                display.Add(q);
+                display.Add(r);
+                volume+=p.XYZ().Dot(q.XYZ().Crossed(r.XYZ()))/6;
+            }
+        }
+    }
+    volume=std::abs(volume);
+    if (display.IsVoid() || !(volume>1e-9))
+        return {};
+    TopoDS_Shape match;
+    for (TopExp_Explorer it(candidates,TopAbs_SOLID); it.More(); it.Next()) {
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(it.Current(),box,false,false);
+        if (box.IsVoid() || box.CornerMin().Distance(display.CornerMin())>0.1 ||
+            box.CornerMax().Distance(display.CornerMax())>0.1)
+            continue;
+        GProp_GProps props;
+        BRepGProp::VolumeProperties(it.Current(),props,1e-7);
+        if (!std::isfinite(props.Mass()) || std::abs(props.Mass()-volume)>volume*0.005)
+            continue;
+        if (!match.IsNull())
+            return {};
+        match=it.Current();
+    }
+    return match;
+}
+
 } // namespace
 
 bool SldprtReader::readFile(const FilePath& filepath, TaskProgress* progress)
@@ -703,6 +750,11 @@ bool SldprtReader::readFile(const FilePath& filepath, TaskProgress* progress)
                 const auto header = readStream(file, progress, "Header2");
                 if (!header.empty() && header == readStream(file, progress, "Contents/Config-0-ModelHeader"))
                     m_solid = Sw::readRevolution(readStream(file, progress, "Contents/Config-0-Partition"));
+                if (!m_solid.IsNull() && m_solid.ShapeType()==TopAbs_COMPOUND) {
+                    std::vector<Part> displayed;
+                    triangulate(readStream(file,progress),progress,std::vector<Instance>(1),displayed);
+                    m_solid=visibleSolid(m_solid,displayed);
+                }
             }
             catch (const Standard_Failure&) { m_solid.Nullify(); }
             catch (const std::runtime_error&) { m_solid.Nullify(); }
