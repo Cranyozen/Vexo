@@ -516,6 +516,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setOrganizationDomain("www.fougue.pro");
     QCoreApplication::setApplicationName("Vexo");
     QCoreApplication::setApplicationVersion(QString::fromUtf8(Vexo::strVersion));
+    QCoreApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
     QApplication app(argc, argv);
     Vexo::installSmoothScrolling(&app);
     QIcon icon;

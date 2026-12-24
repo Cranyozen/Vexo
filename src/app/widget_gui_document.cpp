@@ -25,6 +25,7 @@
 #include <QtCore/QVariantAnimation>
 #include <QtGui/QPainter>
 #include <QtGui/QHoverEvent>
+#include <QtGui/QRegion>
 #include <QtGui/QGuiApplication>
 #include <QtWidgets/QBoxLayout>
 #include <QtWidgets/QMenu>
@@ -34,6 +35,7 @@
 #include <V3d_View.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Trsf.hxx>
+#include <algorithm>
 #include <cmath>
 #include <QtWidgets/QProxyStyle>
 #include <QtWidgets/QWidgetAction>
@@ -70,9 +72,22 @@ public:
             m_fade.start();
     }
 
-    bool requiresFace = false;
+    bool requiresAlignment = false;
     bool followsFace = false;
     double angle = 0.;
+    QString quarterTurnLabel;
+    QString oppositeEdgeLabel;
+
+    void setArrowAngle(double radians, const QPoint& outward)
+    {
+        angle = radians;
+        // Expand across and away from the arrow, leaving its cube-facing edge fixed.
+        QTransform transform;
+        transform.translate(width() / 2., height() / 2.);
+        transform.rotateRadians(angle + std::atan2(double(outward.x()), double(-outward.y())));
+        setMask(transform.map(QRegion(-12, -12, 24, 17)));
+        update();
+    }
 
 private:
     QVariantAnimation m_fade;
@@ -82,15 +97,51 @@ private:
     {
         QPainter painter(this);
         painter.setOpacity(m_fade.currentValue().toReal());
+        drawIcon(painter, underMouse() ? QIcon::Active : QIcon::Normal);
+    }
+
+    void drawIcon(QPainter& painter, QIcon::Mode mode) const
+    {
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         painter.translate(width() / 2., height() / 2.);
         painter.rotate(angle * 180. / M_PI);
         painter.translate(-width() / 2., -height() / 2.);
-        icon().paint(&painter, rect(), Qt::AlignCenter, underMouse() ? QIcon::Active : QIcon::Normal);
+        icon().paint(&painter, rect(), Qt::AlignCenter, mode);
     }
 };
 
 namespace {
+
+// In an edge view the missing coordinate is the axis along the visible edge.
+bool pointsAlongEdge(const gp_Dir& forward, const gp_Dir& arrow)
+{
+    constexpr double tolerance = 1.e-5;
+    const auto largest = [](const gp_Dir& v) {
+        return std::max({std::abs(v.X()), std::abs(v.Y()), std::abs(v.Z())});
+    };
+    const double component = largest(forward);
+    return std::abs(component * component - 0.5) < tolerance && largest(arrow) > 1. - tolerance;
+}
+
+// A quarter turn about a cube axis permutes the direction components, keeping
+// corners on corners and edges on edges. Resolve ties in camera coordinates
+// so the opposite arrow uses the same axis after the turn.
+gp_Dir cubeTurnAxis(const gp_Dir& screenAxis, const gp_Dir& forward)
+{
+    gp_Dir best = gp::DX();
+    double score = -1.;
+    for (gp_Dir axis : {gp::DX(), gp::DY(), gp::DZ()}) {
+        if (axis.Dot(screenAxis) < 0.)
+            axis.Reverse();
+        const double alignment = axis.Dot(screenAxis);
+        if (alignment > score + 1.e-8
+                || (std::abs(alignment - score) <= 1.e-8 && axis.Dot(forward) > best.Dot(forward))) {
+            best = axis;
+            score = alignment;
+        }
+    }
+    return best;
+}
 
 // Provides an overlay widget to be used within 3D view
 class PanelView3d : public QWidget {
@@ -575,12 +626,19 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
     });
 
     enum class Axis { Right, Up, Forward };
+    const auto oppositeEdgeLabel = label("翻转到对棱 180°", "Atteindre l’arête opposée (180°)",
+                                         tr("Flip to opposite edge (180°)"));
     auto addRotation = [&](int x, int y, const char* name, const QString& label, Axis axis, int sign) {
         auto button = addButton(x, y, name, label, axis == Axis::Forward ? 36 : 24);
-        button->requiresFace = true;
+        button->requiresAlignment = true;
         button->followsFace = axis != Axis::Forward;
         if (axis == Axis::Forward)
             button->angle = M_PI;
+        else {
+            button->setArrowAngle(0., QPoint(x, y));
+            button->quarterTurnLabel = label;
+            button->oppositeEdgeLabel = oppositeEdgeLabel;
+        }
         connect(button, &QToolButton::clicked, this, [this, button, axis, sign] {
             const double angle = button->followsFace ? button->angle : 0.;
             m_guiDoc->runViewCameraAnimation([axis, sign, angle](OccHandle<V3d_View> view) {
@@ -589,10 +647,14 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
                 const auto up = camera->Up();
                 auto direction = axis == Axis::Right ? forward.Crossed(up)
                                      : axis == Axis::Up ? up : forward;
-                if (axis != Axis::Forward)
+                const bool opposite = axis != Axis::Forward
+                        && pointsAlongEdge(forward, axis == Axis::Up ? forward.Crossed(up) : up);
+                if (axis != Axis::Forward && !opposite) {
                     direction.Rotate(gp_Ax1(camera->Center(), forward), angle);
+                    direction = cubeTurnAxis(direction, forward);
+                }
                 gp_Trsf turn;
-                turn.SetRotation(gp_Ax1(camera->Center(), direction), sign * M_PI_2);
+                turn.SetRotation(gp_Ax1(camera->Center(), direction), sign * (opposite ? M_PI : M_PI_2));
                 camera->Transform(turn);
             });
         });
@@ -601,8 +663,8 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
     addRotation(0, 49, "down", label("向下旋转 90°", "Tourner de 90° vers le bas", tr("Rotate down 90°")), Axis::Right, 1);
     addRotation(-49, 0, "left", label("向左旋转 90°", "Tourner de 90° à gauche", tr("Rotate left 90°")), Axis::Up, -1);
     addRotation(49, 0, "right", label("向右旋转 90°", "Tourner de 90° à droite", tr("Rotate right 90°")), Axis::Up, 1);
-    addRotation(-36, 67, "ccw", label("逆时针旋转 90°", "Tourner de 90° en sens antihoraire", tr("Rotate counterclockwise 90°")), Axis::Forward, 1);
-    addRotation(-67, 36, "cw", label("顺时针旋转 90°", "Tourner de 90° en sens horaire", tr("Rotate clockwise 90°")), Axis::Forward, -1);
+    addRotation(-46, 72, "ccw", label("逆时针旋转 90°", "Tourner de 90° en sens antihoraire", tr("Rotate counterclockwise 90°")), Axis::Forward, 1);
+    addRotation(-72, 46, "cw", label("顺时针旋转 90°", "Tourner de 90° en sens horaire", tr("Rotate clockwise 90°")), Axis::Forward, -1);
     auto views = addButton(68, 68, "menu", viewsLabel);
     connect(views, &QToolButton::clicked, this, [views, menu] {
         menu->popup(views->mapToGlobal(views->rect().bottomLeft()));
@@ -742,6 +804,14 @@ void WidgetGuiDocument::updateCubeControls(bool dragging)
     const gp_Dir dir = camera->Direction();
     const bool faceOn = std::abs(dir.X()) > 1. - 1e-9 || std::abs(dir.Y()) > 1. - 1e-9
                      || std::abs(dir.Z()) > 1. - 1e-9;
+    // Edge and corner directions have two or three equal non-zero components.
+    const double largest = std::max({std::abs(dir.X()), std::abs(dir.Y()), std::abs(dir.Z())});
+    const auto aligned = [largest](double value) {
+        return std::abs(value) < 1.e-5 || largest - std::abs(value) < 1.e-5;
+    };
+    const bool standardView = faceOn || (aligned(dir.X()) && aligned(dir.Y()) && aligned(dir.Z()));
+    const bool isometric = standardView && std::abs(dir.X()) > 1.e-5
+            && std::abs(dir.Y()) > 1.e-5 && std::abs(dir.Z()) > 1.e-5;
     const bool showCube = hovered
         && m_guiDoc->viewTrihedronMode() == GuiDocument::ViewTrihedronMode::AisViewCube
         && width() >= 2 * offset && height() >= 2 * offset;
@@ -754,20 +824,38 @@ void WidgetGuiDocument::updateCubeControls(bool dragging)
     // Project a face edge into screen coordinates. Quarter turns permute the four arrows.
     const gp_Dir edge = std::abs(dir.Z()) > .5 ? gp::DY() : gp::DZ();
     const gp_Dir up = camera->Up();
-    const double angle = std::remainder(std::atan2(edge.Dot(dir.Crossed(up)), edge.Dot(up)), M_PI_2);
+    const double angle = faceOn
+            ? std::remainder(std::atan2(edge.Dot(dir.Crossed(up)), edge.Dot(up)), M_PI_2) : 0.;
     QTransform rotation;
     rotation.rotateRadians(angle);
     for (const auto& control : m_cubeControls) {
         auto button = control.button;
-        if (button->requiresFace && (!faceOn || dragging)) {
+        if ((button->requiresAlignment && (!standardView || dragging))
+                || (button->followsFace && isometric)) {
             button->fadeTo(false);
             continue;
         }
-        if (button->followsFace && button->angle != angle) {
-            button->angle = angle;
-            button->update();
+        if (button->followsFace && !qFuzzyIsNull(button->angle - angle))
+            button->setArrowAngle(angle, control.offset);
+        QPoint pos = control.offset;
+        if (button->followsFace) {
+            if (faceOn) {
+                pos = rotation.map(pos);
+            }
+            else {
+                // Project the cube's half-size including its bevel onto each screen axis.
+                const gp_Dir axis = pos.x() ? dir.Crossed(up) : up;
+                const double span = std::abs(axis.X()) + std::abs(axis.Y()) + std::abs(axis.Z());
+                const int distance = int(std::ceil(42 * span)) + 7;
+                pos = QPoint(qBound(-1, pos.x(), 1), qBound(-1, pos.y(), 1)) * distance;
+            }
+            const bool opposite = pointsAlongEdge(dir, control.offset.x() ? dir.Crossed(up) : up);
+            const auto& tooltip = opposite ? button->oppositeEdgeLabel : button->quarterTurnLabel;
+            if (button->toolTip() != tooltip) {
+                button->setToolTip(tooltip);
+                button->setAccessibleName(tooltip);
+            }
         }
-        const QPoint pos = button->followsFace ? rotation.map(control.offset) : control.offset;
         button->move(center + pos - QPoint(button->width() / 2, button->height() / 2));
         button->fadeTo(!button->geometry().intersects(viewControlsRect()));
     }

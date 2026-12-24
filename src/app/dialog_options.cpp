@@ -133,6 +133,7 @@ DialogOptions::DialogOptions(Settings* settings, QWidget* parent)
       m_settings(settings)
 {
     m_ui->setupUi(this);
+    setWindowFlag(Qt::WindowMaximizeButtonHint);
     m_ui->listWidget_Settings->setStyle(CustomStyle::instance());
 
     auto treeModel = createGroupSectionModel(settings, this);

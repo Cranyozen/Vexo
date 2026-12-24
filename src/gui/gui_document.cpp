@@ -18,6 +18,7 @@
 
 #if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 4, 0)
 #  include <AIS_ViewCube.hxx>
+#  include <V3d.hxx>
 #endif
 #include <AIS_ConnectedInteractive.hxx>
 #include <AIS_Trihedron.hxx>
@@ -429,7 +430,19 @@ bool GuiDocument::processAction(const GraphicsOwnerPtr& gfxOwner)
 #if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 4, 0)
     auto viewCubeOwner = OccHandle<AIS_ViewCubeOwner>::DownCast(gfxOwner);
     if (viewCubeOwner) {
-        this->setViewCameraOrientation(viewCubeOwner->MainOrientation(), ViewOrientationFlag_All);
+        const auto orientation = viewCubeOwner->MainOrientation();
+        // A second click on the centered face, edge or corner flips around screen up.
+        if (m_v3dView->Camera()->Direction().Dot(V3d::GetProjAxis(orientation)) < -1. + 1.e-9) {
+            this->runViewCameraAnimation([](OccHandle<V3d_View> view) {
+                const auto camera = view->Camera();
+                gp_Trsf flip;
+                flip.SetRotation(gp_Ax1(camera->Center(), camera->Up()), MathConst::pi);
+                camera->Transform(flip);
+            });
+        }
+        else {
+            this->setViewCameraOrientation(orientation, ViewOrientationFlag_All);
+        }
         return true;
     }
 #endif

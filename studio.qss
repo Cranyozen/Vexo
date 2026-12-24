@@ -81,7 +81,7 @@ QTreeView, QListView, QTableView, QTextEdit {
     border: 0;
     gridline-color: #303946;
 }
-QTreeView::item { min-height: 30px; border-radius: 4px; }
+QTreeView::item { min-height: 30px; border-radius: 0; }
 QTreeView::item:hover, QListView::item:hover, QTableView::item:hover { background: #2b3644; }
 QTreeView::item:selected, QListView::item:selected, QTableView::item:selected {
     background: #234944;
