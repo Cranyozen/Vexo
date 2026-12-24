@@ -39,6 +39,7 @@
 #include <Poly_Triangulation.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Elips.hxx>
+#include <gp_Cylinder.hxx>
 #include <math_Jacobi.hxx>
 
 #include <Standard_Version.hxx>
@@ -360,7 +361,12 @@ gsl::span<const GraphicsObjectSelectionMode> MeasureToolBRep::selectionModes(Mea
         return modes;
     }
     case MeasureType::CircleCenter:
-    case MeasureType::CircleDiameter:
+    case MeasureType::CircleDiameter: {
+        static const GraphicsObjectSelectionMode modes[] = {
+            AIS_Shape::SelectionMode(TopAbs_EDGE), AIS_Shape::SelectionMode(TopAbs_FACE)
+        };
+        return modes;
+    }
     case MeasureType::Length:
     case MeasureType::Angle: {
         static const GraphicsObjectSelectionMode modes[] = { AIS_Shape::SelectionMode(TopAbs_EDGE) };
@@ -605,6 +611,23 @@ MeasureCircle MeasureToolBRep::brepCircleFromPolygonEdge(const TopoDS_Edge& edge
 
 MeasureCircle MeasureToolBRep::brepCircle(const TopoDS_Shape& shape)
 {
+    if (!shape.IsNull() && shape.ShapeType() == TopAbs_FACE) {
+        const auto face = TopoDS::Face(shape);
+        throwErrorIf<ErrorCode::NotCircularEdge>(!BRepUtils::isGeometric(face));
+        const BRepAdaptor_Surface surface(face);
+        throwErrorIf<ErrorCode::NotCircularEdge>(surface.GetType() != GeomAbs_Cylinder);
+        const auto cylinder = surface.Cylinder();
+        const double v = (surface.FirstVParameter()+surface.LastVParameter())/2;
+        const auto anchor = surface.Value((surface.FirstUParameter()+surface.LastUParameter())/2, v);
+        const auto axis = cylinder.Axis();
+        const gp_Vec direction(axis.Direction());
+        const auto center = axis.Location().Translated(direction*gp_Vec(axis.Location(),anchor).Dot(direction));
+        MeasureCircle result;
+        result.value = gp_Circ(gp_Ax2(center, axis.Direction(), gp_Dir(gp_Vec(center,anchor))), cylinder.Radius());
+        result.pntAnchor = anchor;
+        result.isArc = false;
+        return result;
+    }
     throwErrorIf<ErrorCode::NotCircularEdge>(shape.IsNull() || shape.ShapeType() != TopAbs_EDGE);
     const TopoDS_Edge& edge = TopoDS::Edge(shape);
     if (BRepUtils::isGeometric(edge))

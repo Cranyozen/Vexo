@@ -32,7 +32,9 @@ enum Format {
     Format_X3D,
     Format_DirectX,
     Format_Blender,
-    Format_ZPAC
+    Format_ZPAC,
+    Format_SLDPRT,
+    Format_SLDASM
 };
 
 // Returns identifier(unique short name) corresponding to 'format'

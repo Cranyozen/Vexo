@@ -19,6 +19,7 @@ private slots:
     void BRepVertexPosition_test();
 
     void BRepCircle_Regular_test();
+    void BRepCircle_CylinderFace_test();
     void BRepCircle_Ellipse_test();
     void BRepCircle_PseudoCircle_test();
     void BRepCircle_PolygonEdge_test();

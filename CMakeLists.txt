@@ -251,6 +251,7 @@ file(
     ${PROJECT_SOURCE_DIR}/src/io_image/*.cpp
     ${PROJECT_SOURCE_DIR}/src/io_occ/*.cpp
     ${PROJECT_SOURCE_DIR}/src/io_off/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/io_sldprt/*.cpp
     ${PROJECT_SOURCE_DIR}/src/io_ply/*.cpp
     ${PROJECT_SOURCE_DIR}/src/3rdparty/miniply/miniply.cpp
 )
@@ -272,6 +273,7 @@ file(
     ${PROJECT_SOURCE_DIR}/src/io_image/*.h
     ${PROJECT_SOURCE_DIR}/src/io_occ/*.h
     ${PROJECT_SOURCE_DIR}/src/io_off/*.h
+    ${PROJECT_SOURCE_DIR}/src/io_sldprt/*.h
     ${PROJECT_SOURCE_DIR}/src/io_ply/*.h
 )
 
@@ -511,6 +513,10 @@ target_include_directories(VexoIO PRIVATE ${Vexo_IncludeDirectories})
 target_compile_definitions(VexoIO PRIVATE ${Vexo_CompileDefinitions})
 target_compile_options(VexoIO PRIVATE ${Vexo_CompileOptions})
 target_link_libraries(VexoIO PRIVATE VexoCore ${VexoIO_LinkLibraries})
+if(TARGET Qt${QT_VERSION_MAJOR}::Core)
+    target_link_libraries(VexoIO PRIVATE Qt${QT_VERSION_MAJOR}::Core)
+    target_compile_definitions(VexoIO PRIVATE VEXO_SW_XML)
+endif()
 
 # Probe private ZIP headers and exported symbols, which vary between Qt packages.
 if(assimp_FOUND)

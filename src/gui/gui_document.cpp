@@ -717,6 +717,14 @@ void GuiDocument::mapEntity(TreeNodeId entityTreeNodeId)
     });
 
     m_vecGraphicsEntity.push_back(std::move(gfxEntity));
+
+    // Keep hidden occurrences in the tree so they can be shown independently.
+    const auto colors = m_document->xcaf().colorTool();
+    traverseTree(entityTreeNodeId, docModelTree, [&](TreeNodeId id) {
+        const auto label = docModelTree.nodeData(id);
+        if (XCaf::isShapeReference(label) && !colors->IsVisible(label))
+            this->setNodeVisible(id, false);
+    });
 }
 
 void GuiDocument::unmapEntity(TreeNodeId entityTreeNodeId)

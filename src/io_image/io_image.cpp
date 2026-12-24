@@ -207,21 +207,27 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
 
     // Create 3D view
     GraphicsScene gfxScene;
+    const bool swPreview = m_params.previewFormat == Format_SLDASM || m_params.previewFormat == Format_SLDPRT;
     if (m_params.previewFormat != Format_Unknown) {
         // A side light separates adjacent faces even on untextured mesh models.
         gfxScene.v3dViewer()->SetLightOff();
         auto fill = makeOccHandle<V3d_AmbientLight>();
-        fill->SetIntensity(0.65f);
+        fill->SetIntensity(swPreview ? 0.95f : 0.65f);
         gfxScene.v3dViewer()->SetLightOn(fill);
-        auto key = makeOccHandle<V3d_DirectionalLight>(gp_Dir(-0.35, 0.65, -1.0));
+        const gp_Dir direction = swPreview ? gp_Dir(-0.25, -1.0, -0.55) : gp_Dir(-0.35, 0.65, -1.0);
+        auto key = makeOccHandle<V3d_DirectionalLight>(direction);
         key->SetIntensity(0.9f);
         gfxScene.v3dViewer()->SetLightOn(key);
         if (m_params.previewFormat == Format_DXF)
             m_params.cameraOrientation = gp_Vec(0, 0, 1);
     }
     OccHandle<V3d_View> view = ImageWriter::createV3dView(&gfxScene, m_params);
+#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 6, 0)
+    if (swPreview)
+        view->ChangeRenderingParams().TransparencyMethod = Graphic3d_RTM_BLEND_OIT;
+#endif
     if (m_params.previewFormat != Format_Unknown)
-        view->SetShadingModel(Graphic3d_TOSM_FACET);
+        view->SetShadingModel(swPreview ? Graphic3d_TOSM_FRAGMENT : Graphic3d_TOSM_FACET);
 
     std::vector<std::pair<GraphicsObjectPtr, TDF_Label>> gltfObjects;
     auto fnMapGraphicsObject = [&](const TDF_Label& labelEntity) {
@@ -245,7 +251,19 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
             const DocumentPtr doc = appItem.document();
             for (TreeNodeId nodeId : doc->allEntityNodeIds()) {
                 const TDF_Label labelEntity = doc->modelTreeNodeLabel(nodeId);
-                fnMapGraphicsObject(labelEntity);
+                if (m_params.previewFormat == Format_SLDASM && XCaf::isShapeAssembly(labelEntity)) {
+                    // SW occurrence meshes are already in world coordinates. Render
+                    // visible leaves individually, as in GuiDocument::mapEntity.
+                    const auto& tree = doc->modelTree();
+                    const auto colors = doc->xcaf().colorTool();
+                    traverseTree(nodeId, tree, [&](TreeNodeId id) {
+                        if (tree.nodeIsLeaf(id) && colors->IsVisible(tree.nodeData(tree.nodeParent(id))))
+                            fnMapGraphicsObject(tree.nodeData(id));
+                    });
+                }
+                else {
+                    fnMapGraphicsObject(labelEntity);
+                }
             }
         }
         else if (appItem.isDocumentTreeNode()) {
@@ -389,6 +407,13 @@ OccHandle<V3d_View> ImageWriter::createV3dView(GraphicsScene* gfxScene, const Pa
         view->SetProj(params.cameraOrientation.X(), params.cameraOrientation.Y(), params.cameraOrientation.Z());
     else
         view->SetProj(1, -1, 1);
+
+    // Use the SOLIDWORKS Y-up convention for default SW thumbnails.
+    if ((params.previewFormat == Format_SLDASM || params.previewFormat == Format_SLDPRT) &&
+            params.cameraOrientation.IsEqual(gp_Vec(1, -1, 1), 1e-9, 1e-9)) {
+        view->SetProj(1, 0.85, 1);
+        view->SetUp(0, 1, 0);
+    }
 
     // Create virtual window
     auto wnd = graphicsCreateVirtualWindow(view->Viewer()->Driver(), params.width, params.height);

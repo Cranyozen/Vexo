@@ -25,6 +25,8 @@ std::string_view formatIdentifier(Format format)
     case Format_DXF:   return "DXF";
     case Format_PLY:   return "PLY";
     case Format_OFF:   return "OFF";
+    case Format_SLDPRT: return "SLDPRT";
+    case Format_SLDASM: return "SLDASM";
     case Format_3DS:   return "3DS";
     case Format_3MF:   return "3MF";
     case Format_ZPAC:  return "ZPAC";
@@ -54,6 +56,8 @@ std::string_view formatName(Format format)
     case Format_DXF:   return "Drawing Exchange Format";
     case Format_PLY:   return "Polygon File Format";
     case Format_OFF:   return "Object File Format";
+    case Format_SLDPRT: return "SOLIDWORKS Part";
+    case Format_SLDASM: return "SOLIDWORKS Assembly (display mesh)";
     case Format_3DS:   return "3DS Max File";
     case Format_3MF:   return "3D Manufacturing Format";
     case Format_ZPAC:  return "CLO / Marvelous Designer Garment";
@@ -81,6 +85,8 @@ gsl::span<std::string_view> formatFileSuffixes(Format format)
     static std::string_view suffix_iges[] = { "iges", "igs" };
     static std::string_view suffix_obj[]  = { "obj" };
     static std::string_view suffix_occ[]  = { "brep", "rle", "occ" };
+    static std::string_view suffix_sldprt[] = { "sldprt" };
+    static std::string_view suffix_sldasm[] = { "sldasm" };
     static std::string_view suffix_off[]  = { "off" };
     static std::string_view suffix_ply[]  = { "ply" };
     static std::string_view suffix_step[] = { "step", "stp" };
@@ -105,6 +111,8 @@ gsl::span<std::string_view> formatFileSuffixes(Format format)
     case Format_OBJ:   return suffix_obj;
     case Format_OCCBREP: return suffix_occ;
     case Format_OFF:   return suffix_off;
+    case Format_SLDPRT: return suffix_sldprt;
+    case Format_SLDASM: return suffix_sldasm;
     case Format_PLY:   return suffix_ply;
     case Format_STEP:  return suffix_step;
     case Format_STL:   return suffix_stl;
