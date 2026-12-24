@@ -6,9 +6,11 @@
 #pragma once
 
 #include <QSet>
+#include <QTimer>
 #include "grid_helper.h"
 #include "list_helper.h"
 class QFileInfo;
+class QLabel;
 
 namespace Vexo {
 
@@ -27,6 +29,14 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    void updateHover(const QPoint& pos);
+    void hideHover();
+    void showHover();
+    QLabel* m_hoverTip;
+    QTimer m_hoverTimer;
+    QModelIndex m_hoverIndex;
+    QPoint m_hoverPos;
+    void editRecentFile(const QPoint& pos);
     void reflow();
     void repairNext();
     bool m_repairRunning = false;

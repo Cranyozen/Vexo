@@ -141,6 +141,13 @@ struct OpenFileNames {
     }
 };
 
+void selectAndOpenDocuments(IAppContext* context)
+{
+    const auto selection = OpenFileNames::get(context->widgetMain());
+    if (!selection.listFilepath.empty())
+        FileCommandTools::openDocumentsFromList(context, selection.listFilepath);
+}
+
 QString strFilepathQuoted(const QString& filepath)
 {
     for (QChar c : filepath) {
@@ -317,9 +324,7 @@ CommandOpenDocuments::CommandOpenDocuments(IAppContext* context)
 
 void CommandOpenDocuments::execute()
 {
-    const auto resFileNames = OpenFileNames::get(this->widgetMain());
-    if (!resFileNames.listFilepath.empty())
-        FileCommandTools::openDocumentsFromList(this->context(), resFileNames.listFilepath);
+    selectAndOpenDocuments(this->context());
 }
 
 bool CommandOpenDocuments::eventFilter(QObject* watched, QEvent* event)
@@ -376,6 +381,12 @@ void CommandRecentFiles::recreateEntries()
     int idFile = 0;
     auto appModule = AppModule::get();
     const RecentFiles& recentFiles = appModule->properties()->recentFiles;
+    menu->addAction("+ " + Command::tr("Open Documents"), this, [this] {
+        selectAndOpenDocuments(this->context());
+    });
+    if (!recentFiles.empty())
+        menu->addSeparator();
+
     for (const RecentFile& recentFile : recentFiles) {
         const QString strFilePath = filepathTo<QString>(recentFile.filepath);
         const QString strEntryRecentFile = Command::tr("%1 | %2").arg(++idFile).arg(strFilePath);

@@ -4,6 +4,12 @@
 ****************************************************************************/
 
 #include "widget_home_files.h"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <shlobj.h>
+#else
+#include <QFileDialog>
+#endif
 
 #include "../base/settings.h"
 #include "../qtcommon/filepath_conv.h"
@@ -16,7 +22,6 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
-#include <QtGui/QPixmapCache>
 #include <QtWidgets/QFileIconProvider>
 #include <QtWidgets/QVBoxLayout>
 #include <algorithm>
@@ -26,22 +31,96 @@
 #include <QTemporaryDir>
 #include <QCoreApplication>
 #include <QFile>
-#include <QToolTip>
-#include <QHelpEvent>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QScreen>
 #include <QWheelEvent>
 #include <QTextLayout>
 #include <QSettings>
 #include <QTimer>
 #include <QScrollBar>
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QGuiApplication>
+#include <QUrl>
+#include <QMenu>
+#include <QMessageBox>
 
 namespace Vexo {
 
 namespace {
 
+QString localized(const char* zh, const char* en, const char* fr)
+{
+    const auto lang = AppModule::get()->languageCode();
+    return QString::fromUtf8(lang == "zh" ? zh : lang == "fr" ? fr : en);
+}
+
+void revealFile(QWidget* parent, const QFileInfo& info, const QString& title)
+{
+    const auto openFolder = [parent, title, dir = info.absolutePath()] {
+        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(dir)))
+            QMessageBox::warning(parent, title, localized("无法打开文件目录", "Cannot open folder",
+                                                        "Impossible d’ouvrir le dossier"));
+    };
+    if (!info.isFile()) {
+        openFolder();
+        return;
+    }
+
+    const QString path = info.absoluteFilePath();
+#ifdef Q_OS_WIN
+    const QString filename = QDir::toNativeSeparators(path);
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    PIDLIST_ABSOLUTE itemId = nullptr;
+    HRESULT result = SHParseDisplayName(reinterpret_cast<LPCWSTR>(filename.utf16()),
+                                        nullptr, &itemId, 0, nullptr);
+    if (SUCCEEDED(result)) {
+        // With zero children, Explorer selects the item identified by the full PIDL.
+        result = SHOpenFolderAndSelectItems(itemId, 0, nullptr, 0);
+        CoTaskMemFree(itemId);
+    }
+    if (SUCCEEDED(init))
+        CoUninitialize();
+    if (FAILED(result))
+        openFolder();
+#elif defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+    auto process = new QProcess(parent);
+    QObject::connect(process, &QProcess::errorOccurred, process, [process, openFolder](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+            openFolder();
+        }
+    });
+    QObject::connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), process,
+                     [process, openFolder](int code, QProcess::ExitStatus status) {
+        process->deleteLater();
+        if (status != QProcess::NormalExit || code != 0)
+            openFolder();
+    });
+#ifdef Q_OS_MACOS
+    process->start("/usr/bin/open", QStringList{"-R", path});
+#else
+    // dbus-send uses commas to separate array elements, even within a URI.
+    QString uri = QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+    uri.replace(",", "%2C");
+    process->start("dbus-send", QStringList{
+        "--session", "--print-reply", "--reply-timeout=3000", "--dest=org.freedesktop.FileManager1",
+        "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems",
+        "array:string:" + uri, "string:"
+    });
+#endif
+#else
+    openFolder();
+#endif
+}
+
 struct HomeFileItem : public ListHelper::ModelItem {
     enum class Type { None, New, Open, RecentFile };
     Type type = Type::None;
     FilePath filepath;
+    mutable QPixmap preview;
+    mutable QSize previewSize;
 };
 
 class HomeFilesModel : public ListHelper::Model {
@@ -59,7 +138,7 @@ public:
     QPixmap findPixmap(const QString& url) const override
     {
         QPixmap pixmap;
-        bool cachePixmap = true;
+
         auto fnPixmap = [](const QIcon& icon, int iconSize, int pixmapSize) {
             return icon
                     .pixmap(iconSize, iconSize)
@@ -72,25 +151,42 @@ public:
             pixmap = fnPixmap(vexoTheme()->icon(Theme::Icon::OpenFiles), 128, 96);
         }
         else {
-            const RecentFile* recentFile = AppModule::get()->findRecentFile(filepathFrom(url));
-            if (recentFile)
-                pixmap = QtGuiUtils::toQPixmap(recentFile->thumbnail.imageData);
+            // Reuse the snapshot instead of querying filesystem equivalence during paint.
+            const auto path = filepathFrom(url);
+            const auto it = std::find_if(m_cacheRecentFiles.begin(), m_cacheRecentFiles.end(),
+                                         [&](const RecentFile& file) { return file.filepath == path; });
+            if (it != m_cacheRecentFiles.end())
+                pixmap = QtGuiUtils::toQPixmap(it->thumbnail.imageData);
 
             if (pixmap.isNull()) {
                 const QIcon icon = m_fileIconProvider.icon(QFileInfo(url));
                 pixmap = fnPixmap(icon, 64, 64);
-                cachePixmap = false;
             }
         }
-
-        if (cachePixmap)
-            QPixmapCache::insert(url, pixmap);
 
         return pixmap;
     }
 
     void reload()
     {
+        const auto& files = AppModule::get()->properties()->recentFiles.value();
+        if (files.size() == m_cacheRecentFiles.size()
+            && std::equal(files.begin(), files.end(), m_cacheRecentFiles.begin(),
+                          [](const RecentFile& a, const RecentFile& b) { return a.filepath == b.filepath; })) {
+            // Thumbnail repair must not reset the scroll position or discard other previews.
+            for (size_t i = 0; i < files.size(); ++i) {
+                if (files[i] == m_cacheRecentFiles[i])
+                    continue;
+                m_cacheRecentFiles[i] = files[i];
+                const int row = int(i) + 1; // First card is Open.
+                auto& item = m_storage->m_items[row];
+                item.preview = {};
+                item.previewSize = {};
+                const auto changed = index(row, 0);
+                emit dataChanged(changed, changed, { RoleItemImage });
+            }
+            return;
+        }
         this->beginResetModel();
         this->reloadRecentFiles();
         this->endResetModel();
@@ -101,11 +197,6 @@ private:
     {
         auto appModule = AppModule::get();
         const RecentFiles& listRecentFile = appModule->properties()->recentFiles.value();
-        if (m_cacheRecentFiles == listRecentFile)
-            return;
-
-        for (const auto& old : m_cacheRecentFiles)
-            QPixmapCache::remove(filepathTo<QString>(old.filepath));
         m_storage->m_items.clear();
         auto fnToString = [=](const QDateTime& dateTime) {
             const QString strTime = dateTime.time().toString("HH:mm");
@@ -130,6 +221,13 @@ private:
                 return WidgetHomeFiles::tr("%1 %2").arg(strDate, strTime);
             }
         };
+
+        HomeFileItem open;
+        open.type = HomeFileItem::Type::Open;
+        open.name = localized("打开文件", "Open files", "Ouvrir des fichiers");
+        open.description = localized("选择并打开一个或多个文件", "Select and open one or more files",
+                                     "Sélectionner et ouvrir un ou plusieurs fichiers");
+        m_storage->m_items.push_back(std::move(open));
 
         for (const RecentFile& recentFile : listRecentFile) {
             HomeFileItem item;
@@ -176,7 +274,7 @@ public:
 protected:
     void paint(QPainter* painter, const QStyleOptionViewItem& opt, const QModelIndex& index) const override
     {
-        auto item = ListHelper::Model::itemPtrAt(index);
+        auto item = static_cast<const HomeFileItem*>(ListHelper::Model::itemPtrAt(index));
         if (!item) return;
         painter->save();
         painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
@@ -189,11 +287,29 @@ protected:
         const QFontMetrics fm(opt.font);
         const int line = fm.lineSpacing();
         const QRect preview = card.adjusted(12,12,-12,-2*line-24);
-        const auto pm = ListHelper::Model::itemPixmapAt(index);
-        if (!pm.isNull() && preview.isValid()) {
-            QRect dst(QPoint(),pm.size().scaled(preview.size(),Qt::KeepAspectRatio));
+        if (item->type == HomeFileItem::Type::Open) {
+            const QPoint center = preview.center();
+            painter->setPen(QPen(QColor(hot ? "#63d4bf" : "#a2b0bf"), 4, Qt::SolidLine, Qt::RoundCap));
+            painter->drawLine(center - QPoint(22,0), center + QPoint(22,0));
+            painter->drawLine(center - QPoint(0,22), center + QPoint(0,22));
+            painter->setFont(opt.font);
+            painter->drawText(card.adjusted(0,preview.bottom()-card.top()+10,0,-8),
+                              Qt::AlignHCenter | Qt::AlignTop, item->name);
+            painter->restore();
+            return;
+        }
+        if (preview.isValid()) {
+            const qreal dpr = painter->device()->devicePixelRatioF();
+            const QSize size = preview.size() * dpr;
+            if (item->previewSize != size || item->preview.devicePixelRatioF() != dpr) {
+                const auto original = ListHelper::Model::itemPixmapAt(index);
+                item->preview = original.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                item->preview.setDevicePixelRatio(dpr);
+                item->previewSize = size;
+            }
+            QRect dst(QPoint(), item->preview.size() / dpr);
             dst.moveCenter(preview.center());
-            painter->drawPixmap(dst,pm);
+            painter->drawPixmap(dst.topLeft(), item->preview);
         }
         painter->setFont(opt.font);
         painter->setPen(QColor("#e2e8ef"));
@@ -213,27 +329,6 @@ protected:
         }
         layout.endLayout();
         painter->restore();
-    }
-
-    bool helpEvent(QHelpEvent* ev,QAbstractItemView* view,const QStyleOptionViewItem&,
-                   const QModelIndex& index) override
-    {
-        const auto* item = ListHelper::Model::itemPtrAt(index);
-        if (!item) { QToolTip::hideText(); return false; }
-        const auto wrap = [](QString str) {
-            QString html;
-            for (const auto& word : str.split(QChar(10))) {
-                if (!html.isEmpty()) html += "<br>";
-                for (int i=0; i<word.size(); i+=40) {
-                    if (i) html += "<br>";
-                    html += word.mid(i,40).toHtmlEscaped();
-                }
-            }
-            return html;
-        };
-        QToolTip::showText(ev->globalPos(),"<b>"+wrap(item->name)+"</b><br><br>"+
-            wrap(item->description.trimmed()),view->viewport(),view->visualRect(index));
-        return true;
     }
 
     void clickAction(const ListHelper::ModelItem* item) const override
@@ -271,8 +366,20 @@ WidgetHomeFiles::WidgetHomeFiles(QWidget* parent)
     m_gridView->setModel(&m_gridModel);
     m_gridView->setShowGrid(false);
     m_gridView->setObjectName("recentModels");
+    m_gridView->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_gridView, &QWidget::customContextMenuRequested, this, &WidgetHomeFiles::editRecentFile);
     m_gridView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_zoom = qBound(-2,QSettings().value("studio/gridZoom",0).toInt(),2);
+    m_hoverTip = new QLabel(this, Qt::ToolTip | Qt::WindowTransparentForInput);
+    m_hoverTip->setAttribute(Qt::WA_ShowWithoutActivating);
+    m_hoverTip->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_hoverTip->setTextFormat(Qt::RichText);
+    m_hoverTip->setStyleSheet("QLabel { background:#101319; color:white; border:1px solid #404952; padding:6px; }");
+    m_hoverTimer.setSingleShot(true);
+    m_hoverTimer.setInterval(100);
+    connect(&m_hoverTimer, &QTimer::timeout, this, &WidgetHomeFiles::showHover);
+    connect(&m_gridModel, &QAbstractItemModel::modelAboutToBeReset, this, &WidgetHomeFiles::hideHover);
+    connect(m_gridView->verticalScrollBar(), &QScrollBar::valueChanged, this, &WidgetHomeFiles::hideHover);
     m_gridView->viewport()->installEventFilter(this);
     layout->addWidget(m_gridView);
 
@@ -282,9 +389,75 @@ WidgetHomeFiles::WidgetHomeFiles(QWidget* parent)
     m_gridView->setItemDelegate(m_gridDelegate);
 
     appModule->settings()->signalChanged.connectSlot([=](const Property* setting) {
-        if (setting == &appModule->properties()->recentFiles)
+        if (setting == &appModule->properties()->recentFiles) {
             model->reload();
+            QTimer::singleShot(0, this, &WidgetHomeFiles::repairNext);
+        }
     });
+}
+
+void WidgetHomeFiles::editRecentFile(const QPoint& pos)
+{
+    const auto* item = static_cast<const HomeFileItem*>(
+        ListHelper::Model::itemPtrAt(m_gridView->indexAt(pos)));
+    if (!item || item->type != HomeFileItem::Type::RecentFile)
+        return;
+
+    // Thumbnail updates may reset the model while a menu or dialog is open.
+    const FilePath path = item->filepath;
+    QMenu menu(this);
+    const auto info = filepathTo<QFileInfo>(path);
+    const QString filename = QDir::toNativeSeparators(info.absoluteFilePath());
+    auto open = menu.addAction(localized("打开文件", "Open file", "Ouvrir le fichier"));
+    auto folder = menu.addAction(localized("打开文件目录", "Open containing folder", "Ouvrir le dossier"));
+    auto other = menu.addAction(localized("用其他软件打开…", "Open with…", "Ouvrir avec…"));
+    open->setEnabled(info.isFile());
+    other->setEnabled(info.isFile());
+    folder->setEnabled(info.absoluteDir().exists());
+    auto copy = menu.addAction(localized("复制文件路径", "Copy file path", "Copier le chemin"));
+    menu.addSeparator();
+    auto remove = menu.addAction(localized("从最近文件中移除", "Remove from recent files",
+                                           "Retirer des fichiers récents"));
+    const auto action = menu.exec(m_gridView->viewport()->mapToGlobal(pos));
+    if (!action)
+        return;
+
+    if (action == open) {
+        emit recentFileOpenRequested(info);
+    }
+    else if (action == copy) {
+        QGuiApplication::clipboard()->setText(filename);
+    }
+    else if (action == folder) {
+        revealFile(this, info, folder->text());
+    }
+    else if (action == other) {
+#ifdef Q_OS_WIN
+        OPENASINFO request = {};
+        request.pcszFile = reinterpret_cast<LPCWSTR>(filename.utf16());
+        request.oaifInFlags = OAIF_EXEC;
+        const HRESULT result = SHOpenWithDialog(reinterpret_cast<HWND>(winId()), &request);
+        if (FAILED(result) && result != HRESULT_FROM_WIN32(ERROR_CANCELLED))
+#elif defined(Q_OS_MACOS)
+        const QString program = QFileDialog::getOpenFileName(this, other->text(), "/Applications", "*.app");
+        if (!program.isEmpty() && !QProcess::startDetached("/usr/bin/open", QStringList{"-a", program, filename}))
+#else
+        const QString program = QFileDialog::getOpenFileName(this, other->text(), "/usr/bin");
+        if (!program.isEmpty() && !QProcess::startDetached(program, QStringList{filename}))
+#endif
+            QMessageBox::warning(this, other->text(), localized("无法用其他软件打开文件",
+                "Cannot open with another application", "Impossible d’ouvrir avec une autre application"));
+    }
+    else if (action == remove) {
+        auto& property = AppModule::get()->properties()->recentFiles;
+        RecentFiles files = property.value();
+        const auto it = std::find_if(files.begin(), files.end(),
+                                     [&](const RecentFile& file) { return file.filepath == path; });
+        if (it != files.end()) {
+            files.erase(it);
+            property.setValue(files);
+        }
+    }
 }
 
 // Run the bundled renderer serially, outside the UI process. Never replace
@@ -377,9 +550,91 @@ void WidgetHomeFiles::reflow()
     }
 }
 
+void WidgetHomeFiles::hideHover()
+{
+    m_hoverTimer.stop();
+    m_hoverIndex = {};
+    m_hoverTip->hide();
+}
+
+void WidgetHomeFiles::updateHover(const QPoint& pos)
+{
+    const auto index = m_gridView->indexAt(pos);
+    if (!index.isValid() || !m_gridView->visualRect(index).adjusted(8,8,-8,-8).contains(pos)
+        || !ListHelper::Model::itemPtrAt(index)) {
+        hideHover();
+        return;
+    }
+    m_hoverPos = m_gridView->viewport()->mapToGlobal(pos);
+    if (index != m_hoverIndex) {
+        m_hoverIndex = index;
+        m_hoverTip->clear();
+        if (!m_hoverTip->isVisible())
+            m_hoverTimer.start();
+    }
+    if (m_hoverTip->isVisible())
+        showHover();
+}
+
+void WidgetHomeFiles::showHover()
+{
+    if (!isVisible() || !m_hoverIndex.isValid())
+        return;
+    if (m_hoverTip->text().isEmpty()) {
+        const auto* item = ListHelper::Model::itemPtrAt(m_hoverIndex);
+        if (!item)
+            return;
+        const auto wrap = [](const QString& text) {
+            QStringList lines;
+            for (const auto& line : text.split('\n')) {
+                if (line.isEmpty())
+                    lines.append(QString());
+                for (int i = 0; i < line.size(); i += 40)
+                    lines.append(line.mid(i, 40).toHtmlEscaped());
+            }
+            return lines.join("<br>");
+        };
+        m_hoverTip->setText("<b>" + wrap(item->name) + "</b><br><br>" + wrap(item->description.trimmed()));
+        m_hoverTip->adjustSize();
+    }
+
+    QPoint pos = m_hoverPos + QPoint(16, 20);
+    if (auto* screen = QGuiApplication::screenAt(m_hoverPos)) {
+        const QRect area = screen->availableGeometry();
+        if (pos.x() + m_hoverTip->width() > area.right())
+            pos.setX(qMax(area.left(), m_hoverPos.x() - m_hoverTip->width() - 12));
+        if (pos.y() + m_hoverTip->height() > area.bottom())
+            pos.setY(qMax(area.top(), m_hoverPos.y() - m_hoverTip->height() - 12));
+    }
+    m_hoverTip->move(pos);
+    if (!m_hoverTip->isVisible())
+        m_hoverTip->show();
+}
+
 bool WidgetHomeFiles::eventFilter(QObject* obj,QEvent* ev)
 {
     if (obj == m_gridView->viewport()) {
+        switch (ev->type()) {
+        case QEvent::ToolTip:
+            return true;
+        case QEvent::MouseMove: {
+            const auto* mouse = static_cast<QMouseEvent*>(ev);
+            if (!mouse->buttons())
+                updateHover(mouse->pos());
+            break;
+        }
+        case QEvent::MouseButtonPress:
+        case QEvent::ContextMenu:
+        case QEvent::WindowDeactivate:
+        case QEvent::Hide:
+        case QEvent::Leave:
+        case QEvent::Resize:
+        case QEvent::Wheel:
+            hideHover();
+            break;
+        default:
+            break;
+        }
         if (ev->type()==QEvent::Resize || ev->type()==QEvent::FontChange)
             QTimer::singleShot(0,this,[this]{ reflow(); });
         if (ev->type()==QEvent::Wheel) {
