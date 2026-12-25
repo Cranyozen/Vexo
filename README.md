@@ -141,6 +141,75 @@ Git 和 CMake 共用项目根目录。以下命令从仓库根目录执行。脚
 
 移除 `-BuildOnly` 会部署到 `dist`。若目标被占用，脚本会结束对应路径的查看器进程，请先保存工作。更改类布局或发现增量构建遗漏头文件时加 `-Clean`。日志位于 `build-ui/configure.log` 和 `build-ui/compile.log`。
 
+## 精简发布包
+
+三端 Release 默认启用体积优化和编译器支持的链接时优化。可用 `-DVexo_OptimizeSize=OFF` 关闭。Linux 的 DEB 使用系统依赖和 XZ 压缩，macOS 在签名前移除本地符号。Windows CI 用对应版本的 OCCT 源码重编 TKService，保留 FreeImage 和 FreeType，关闭视频与 VR 支持。
+
+本地完成部署后，在 Visual Studio x64 开发者 PowerShell 中运行以下命令。将 `$third` 指向包含 `freeimage-*/` 和 `freetype-*/` 的 SDK 目录，确保 `deps/occt/src`、头文件、导入库和运行库属于同一 OCCT 版本。
+
+```powershell
+cmake -S cmake/lean-service -B build-service -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  "-DOCCT_SOURCE=$PWD/deps/occt" "-DOCCT_INCLUDE=$PWD/deps/inc" `
+  "-DOCCT_LIB=$PWD/deps/lib" "-DTHIRD_PARTY=$third"
+cmake --build build-service
+.\scripts\windows-local\package.ps1 -Service build-service/TKService.dll
+.\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Windows-x64-Release/vexo.exe
+.\scripts\windows-local\archive.ps1
+```
+
+本地打包的最后一步需要 7-Zip。脚本将发布目录压缩为同级的 `Vexo-Windows-x64-Release.7z`，校验存档完整性，超过 25,000,000 字节时发出警告。可通过 `-Package` 指定其他发布目录。为避免混入旧文件，脚本不会更新已有存档。
+
+Windows CI 在发布目录中验证程序启动和 STEP 转换，然后直接上传该目录。下载 GitHub Actions 产物后，解压一次 ZIP 即可运行。
+
+打包脚本检查 TKService 导出符号和 DLL 依赖，保留模型自身的贴图，省去未使用的 OCCT 预设纹理和生成头文件。输出目录必须是新目录，可通过 `-Destination` 指定。缺少重编所需的 SDK 时，单独运行 `.\scripts\windows-local\package.ps1` 即可沿用原版 TKService 及其依赖。两种方式都保留原始 `dist`。
+
+### Windows Qt 6 静态精简版
+
+Windows 精简版和 `.github/workflows/ci_windows.yml` 使用相同的 Qt 6.8.3、OCCT 7.9.0 和 Assimp 6.0.5。CI 使用动态 Qt，精简版单独编译静态 Qt，保留桌面 OpenGL、Windows 平台、SVG 图标和 ZIP 私有接口。Qt Network、SQL、打印及部分控件已关闭。构建时脚本会检查 Qt 版本与 Windows CI 是否一致。
+
+在 x64 Visual Studio 开发者 PowerShell 中准备 CMake、Ninja、7-Zip、Python 3.8+、原始 `dist/runtime` 和以下源码。请在仓库根目录运行。
+
+- 将 Qt 6.8.3 的 qtbase、qtsvg 源码 ZIP 解压至 `out/q6`。首次构建加上 `-BuildQt`，默认 SDK 生成于 `out/q6/sdk`。后续可省略该开关，或用 `-StaticQt` 指定已构建的 SDK。
+- 使用 Windows CI 的 OCCT SDK 和完整源码，源码提交为 `858dd02fed80c8ca68cf1d70a6e03ecf97f849ca`，默认解压至 `out/q6/OCCT-858dd02fed80c8ca68cf1d70a6e03ecf97f849ca`，可用 `-OcctSource` 覆盖。SDK 中的 `opencascade-7.9.0` 和 `3rdparty-vc14-64` 应位于同一目录。
+- 将 Assimp 6.0.5 源码解压至 `out/assimp-6.0.5`。传入 `-AssimpSource` 时只编译项目使用的九个导入器，包括 ZPAC 内部的 OBJ。省略时使用 `deps/assimp-6.0.5` 的动态库。
+
+```powershell
+$third = "$PWD/OpenCASCADE-7.9.0-vc14-64/3rdparty-vc14-64"
+.\scripts\windows-local\build-compact.ps1 -BuildQt -ThirdParty $third -AssimpSource out/assimp-6.0.5 -Destination out/Vexo-Qt683 -TestImages
+.\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Qt683/vexo.exe
+```
+
+精简版使用 OCCT 内置线程池和 Windows WIC，补充 TGA 贴图解码及单帧 GIF 调色板生成。其他编解码器支持可能与 FreeImage 有差异。`-TestImages` 会额外编译命令行转换工具，测试普通和 RLE 压缩 TGA 及同时导出 GIF、PNG。精简包只包含图形主程序，标准 CI 包同时包含转换工具。
+
+此包用于本地验证。对外分发前请核对 Qt 和第三方组件的许可条件，准备对应源码、重新链接所需材料及说明。打包脚本仅附带许可文本。
+
+#### OCCT 体积优化
+
+Windows 精简版默认启用 DataMin（`-CompactTables`），需要 Python 3.8 或更高版本。构建时生成紧凑的 Bernstein 表和字符转换表，保留双精度舍入差值，合并重复编码页。每次打包前将生成的库与原始 OCCT 实现逐项比对，结果不一致时停止构建。
+
+如需使用原始表或没有 Python，可在 PowerShell 中传入 `-CompactTables:$false`。直接配置 `cmake/compact-occt` 时可用 `-DVexo_CompactTables=OFF` 关闭。
+
+可选的 `-OcctLto` 在 `out/q6/occgl` 中使用 MSVC 全程序优化编译 OCCT。实测该选项减小解压体积，但会延长链接时间并增加构建内存占用，7z 体积也可能增加。
+
+```powershell
+.\scripts\windows-local\build-compact.ps1 -ThirdParty $third -AssimpSource out/assimp-6.0.5 -OcctLto -Destination out/Vexo-OCSlim -TestImages
+.\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-OCSlim/vexo.exe
+```
+
+#### 增量升级包
+
+如果已有上一版解压目录，可用以下命令生成只包含变更文件的升级包。
+
+```powershell
+.\scripts\windows-local\new-compact-update.ps1 -Base .\out\Vexo-Windows-x64-Release
+```
+
+解压升级包后，在解压目录运行下方命令。将路径替换为原版所在目录和新的目标目录。脚本检查每个文件的 SHA-256，验证通过后才创建目标目录。旧目录保持不变。启动新目录里的 `vexo.exe`。
+
+```powershell
+.\expand-compact.ps1 -Base C:\Apps\Vexo-Windows-x64-Release -Destination C:\Apps\Vexo-Compact
+```
+
 ## 验证
 
 1. 启动 `dist/vexo.exe`，打开 `tests/inputs/cube.step`，确认模型、工具栏图标与中文菜单正常。

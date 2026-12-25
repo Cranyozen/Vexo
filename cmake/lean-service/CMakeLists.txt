@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.16)
+project(VexoService LANGUAGES CXX)
+string(REPLACE "/O2" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+
+# Rebuild only the OCCT toolkit that links video and VR. Use the exact
+# sources, headers and import libraries of the deployed OCCT release.
+file(STRINGS "${OCCT_SOURCE}/src/TKService/PACKAGES" packages)
+foreach(package IN LISTS packages)
+    file(STRINGS "${OCCT_SOURCE}/src/${package}/FILES" files REGEX "[.]cxx$")
+    foreach(file IN LISTS files)
+        list(APPEND sources "${OCCT_SOURCE}/src/${package}/${file}")
+    endforeach()
+endforeach()
+file(GLOB freetype LIST_DIRECTORIES true "${THIRD_PARTY}/freetype-*")
+file(GLOB freeimage LIST_DIRECTORIES true "${THIRD_PARTY}/freeimage-*")
+if(NOT EXISTS "${freetype}/include/ft2build.h" OR NOT EXISTS "${freeimage}/include/FreeImage.h")
+    message(FATAL_ERROR "Expected one FreeType and one FreeImage SDK under THIRD_PARTY")
+endif()
+add_library(TKService SHARED ${sources})
+target_compile_features(TKService PRIVATE cxx_std_17)
+target_compile_definitions(TKService PRIVATE HAVE_FREEIMAGE HAVE_FREETYPE UNICODE _UNICODE NOMINMAX)
+target_compile_options(TKService PRIVATE /O1 /Gy /Gw /utf-8)
+target_include_directories(TKService PRIVATE "${OCCT_INCLUDE}" "${freetype}/include" "${freeimage}/include")
+target_link_libraries(TKService PRIVATE "${OCCT_LIB}/TKernel.lib" "${OCCT_LIB}/TKMath.lib"
+    "${freetype}/lib/freetype.lib" "${freeimage}/lib/FreeImage.lib" winmm)

@@ -1,0 +1,70 @@
+cmake_minimum_required(VERSION 3.20)
+project(VexoCompactOCCT LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_FLAGS_RELEASE "/O1 /Gy /Gw /DNDEBUG")
+file(GLOB freetype "${THIRD_PARTY}/freetype-*")
+file(GLOB rapidjson "${THIRD_PARTY}/rapidjson-*")
+file(GLOB toolkits "${RUNTIME}/TK*.dll")
+foreach(dll IN LISTS toolkits)
+    get_filename_component(tk "${dll}" NAME_WE)
+    file(STRINGS "${OCCT_SOURCE}/src/${tk}/PACKAGES" packages)
+    foreach(package IN LISTS packages)
+        file(STRINGS "${OCCT_SOURCE}/src/${package}/FILES" files REGEX "[.](cxx|cpp|c)$")
+        foreach(file IN LISTS files)
+            # The OCCT 7.9.0 FILES manifests list three absent translation units.
+            if("${package}/${file}" MATCHES "^(DE/DE_ShapeFixParameters|TopClass/TopClass(_SolidExplorer)?)[.]cxx$"
+               AND NOT EXISTS "${OCCT_SOURCE}/src/${package}/${file}")
+                continue()
+            endif()
+            list(APPEND sources "${OCCT_SOURCE}/src/${package}/${file}")
+            # Dynamic plugins each export PLUGINFACTORY. Vexo registers its
+            # document drivers directly when linked into a single executable.
+            if(file MATCHES "Drivers[.]cxx$")
+                set_source_files_properties("${OCCT_SOURCE}/src/${package}/${file}"
+                    PROPERTIES COMPILE_DEFINITIONS OCCT_NO_PLUGINS)
+            endif()
+            # The geometry PCH pulls in a restricted Windows API. These
+            # platform files must include windows.h with their own macros.
+            if(package MATCHES "^(OpenGl|WNT|Image|Media|OSD|Font|Aspect|Standard|NCollection)$")
+                set_source_files_properties("${OCCT_SOURCE}/src/${package}/${file}"
+                    PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+            endif()
+        endforeach()
+    endforeach()
+endforeach()
+include(wic.cmake)
+option(Vexo_CompactTables "Generate compact OCCT Bernstein and text conversion tables" ON)
+if(Vexo_CompactTables)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    set(src "${OCCT_SOURCE}/src")
+    set(originals "${src}/AppCont/AppCont_ContMatrices_4.cxx" "${src}/Resource/Resource_ConvertUnicode.c")
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/CompactBernstein.cxx" "${CMAKE_CURRENT_BINARY_DIR}/CompactUnicode.c")
+    add_custom_command(OUTPUT ${generated}
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tables.py" "${src}" "${CMAKE_CURRENT_BINARY_DIR}"
+        DEPENDS tables.py ${originals} "${src}/Resource/Resource_Shiftjis.pxx" "${src}/Resource/Resource_GB2312.pxx"
+        VERBATIM)
+    list(REMOVE_ITEM sources ${originals})
+    list(APPEND sources ${generated})
+endif()
+add_library(VexoOCCT STATIC ${sources})
+if(Vexo_CompactTables)
+    add_executable(check_tables EXCLUDE_FROM_ALL check_tables.cpp)
+    target_include_directories(check_tables PRIVATE "${src}" "${OCCT_INCLUDE}" "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(check_tables PRIVATE OCCT_STATIC_BUILD)
+    target_link_libraries(check_tables PRIVATE VexoOCCT)
+    add_dependencies(check_tables VexoOCCT)
+endif()
+option(Vexo_OCCTLTO "Build OCCT with MSVC whole-program optimization" OFF)
+if(Vexo_OCCTLTO)
+    set_property(TARGET VexoOCCT PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
+target_compile_definitions(VexoOCCT PRIVATE OCCT_STATIC_BUILD HAVE_FREETYPE HAVE_RAPIDJSON UNICODE _UNICODE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(VexoOCCT PRIVATE /utf-8 /bigobj /W0)
+target_include_directories(VexoOCCT PRIVATE "${OCCT_INCLUDE}" "${freetype}/include" "${rapidjson}/include")
+if(EXISTS "${OCCT_INCLUDE}/TKBRep_pch.hxx")
+    target_precompile_headers(VexoOCCT PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:<TKBRep_pch.hxx$<ANGLE-R>>")
+else()
+    target_precompile_headers(VexoOCCT PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:<BRep_Builder.hxx$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<BRep_Tool.hxx$<ANGLE-R>>")
+endif()

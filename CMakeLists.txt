@@ -17,6 +17,27 @@ project(
     LANGUAGES CXX
 )
 
+option(Vexo_OptimizeSize "Optimize Release binaries for distribution size" ON)
+if(Vexo_OptimizeSize)
+    if(MSVC)
+        string(REPLACE "/O2" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+        add_compile_options("$<$<CONFIG:Release>:/O1;/Gy;/Gw>")
+        add_link_options("$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF;/INCREMENTAL:NO>")
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        add_compile_options("$<$<CONFIG:Release>:-Os;-ffunction-sections;-fdata-sections>")
+        if(APPLE)
+            add_link_options("$<$<CONFIG:Release>:-Wl,-dead_strip>")
+        elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_link_options("$<$<CONFIG:Release>:-Wl,--gc-sections;-Wl,--as-needed>")
+        endif()
+    endif()
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT Vexo_IPOSupported LANGUAGES CXX)
+    if(Vexo_IPOSupported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    endif()
+endif()
+
 # Ninja matches /showIncludes byte for byte. CMake can decode localized
 # compiler output using the Windows ANSI code page even on a UTF-8 console.
 if(MSVC AND CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
@@ -139,12 +160,23 @@ if(QT_FOUND)
             find_package(Qt5 REQUIRED COMPONENTS WinExtras)
         elseif(QT_VERSION_MAJOR EQUAL 6)
             find_package(Qt6 REQUIRED COMPONENTS OpenGLWidgets)
+            get_target_property(_qt_core_type Qt6::Core TYPE)
+            if(WIN32 AND _qt_core_type STREQUAL "STATIC_LIBRARY")
+                set(Vexo_StaticQt6 ON)
+            endif()
         endif()
 
-        if(Vexo_PostBuildCopyRuntimeDLLs)
+        if(Vexo_PostBuildCopyRuntimeDLLs OR Vexo_StaticQt6)
             find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Svg)
         endif()
     endif()
+endif()
+
+# Qt 6.8.3's FindWrapOpenGL adds AGL even when the macOS SDK no longer ships it.
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND TARGET WrapOpenGL::WrapOpenGL)
+    get_target_property(_gl_links WrapOpenGL::WrapOpenGL INTERFACE_LINK_LIBRARIES)
+    list(FILTER _gl_links EXCLUDE REGEX "^(-framework AGL|.*/AGL[.]framework(/.*)?)$")
+    set_property(TARGET WrapOpenGL::WrapOpenGL PROPERTY INTERFACE_LINK_LIBRARIES "${_gl_links}")
 endif()
 
 #qt_standard_project_setup()
@@ -621,7 +653,7 @@ elseif(QT_VERSION_MAJOR EQUAL 6)
     list(APPEND VexoApp_LinkLibraries Qt6::OpenGLWidgets)
 endif()
 
-if(Vexo_PostBuildCopyRuntimeDLLs)
+if(Vexo_PostBuildCopyRuntimeDLLs OR Vexo_StaticQt6)
     list(APPEND VexoApp_LinkLibraries Qt${QT_VERSION_MAJOR}::Svg)
 endif()
 
@@ -660,6 +692,12 @@ if(Vexo_BuildApp)
     endif()
     target_compile_options(vexo PRIVATE ${Vexo_CompileOptions})
     target_link_libraries(vexo PRIVATE ${VexoApp_LinkLibraries})
+    if(Vexo_StaticQt6)
+        qt6_import_plugins(vexo
+            INCLUDE_BY_TYPE platforms Qt6::QWindowsIntegrationPlugin
+            INCLUDE_BY_TYPE iconengines Qt6::QSvgIconPlugin
+            INCLUDE_BY_TYPE imageformats Qt6::QSvgPlugin)
+    endif()
     if(APPLE)
         target_link_libraries(vexo PRIVATE "-framework CoreServices")
         set(model_extensions step stp iges igs brep rle occ stl dxf off ply)

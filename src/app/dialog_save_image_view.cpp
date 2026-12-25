@@ -15,6 +15,10 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QPushButton>
+#if defined(_WIN32) && defined(OCCT_STATIC_BUILD)
+#include <Image_AlienPixMap.hxx>
+#include <cstring>
+#endif
 
 namespace Vexo {
 
@@ -68,6 +72,13 @@ void DialogSaveImageView::saveFile()
         listFormat.append(tr("%1 files(*.%2)").arg(strName.toUpper(), strName.toLower()));
         mapFilterFormat.insert(listFormat.back(), name);
     }
+#if defined(_WIN32) && defined(OCCT_STATIC_BUILD)
+    // Qt's GIF plugin is normally read-only. Use the compact WIC writer.
+    if (!mapFilterFormat.values().contains("gif")) {
+        listFormat.append(tr("GIF files(*.gif)"));
+        mapFilterFormat.insert(listFormat.back(), "gif");
+    }
+#endif
 
     QString selectedFormat;
     const QString fileName = QFileDialog::getSaveFileName(
@@ -88,7 +99,20 @@ void DialogSaveImageView::saveFile()
         bool saveOk = this->createImageView(&occPix);
         if (saveOk) {
             const QImage img = Internal::qtImageTemp(occPix);
-            saveOk = img.save(fileName, format);
+#if defined(_WIN32) && defined(OCCT_STATIC_BUILD)
+            if (fileName.endsWith(".gif", Qt::CaseInsensitive)) {
+                const QImage bgr = img.convertToFormat(QImage::Format_BGR888);
+                Image_AlienPixMap frame;
+                saveOk = !bgr.isNull() && frame.InitTrash(Image_Format_BGR, bgr.width(), bgr.height());
+                if (saveOk) {
+                    for (int y = 0; y < bgr.height(); ++y)
+                        std::memcpy(frame.ChangeRow(y), bgr.constScanLine(y), size_t(bgr.width()) * 3);
+                    saveOk = frame.Save(TCollection_AsciiString(fileName.toUtf8().constData()));
+                }
+            }
+            else
+#endif
+                saveOk = img.save(fileName, format);
         }
         if (!saveOk) {
             QtWidgetsUtils::asyncMsgBoxCritical(this, tr("Error"), tr("Failed to save image '%1'").arg(fileName));

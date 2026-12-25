@@ -22,6 +22,7 @@
 #include <functional>
 #include <iomanip>
 #include <iostream>
+#include <mutex>
 #include <unordered_map>
 
 namespace Vexo {
@@ -40,6 +41,8 @@ struct TaskStatus {
 
 // Provides helper data that exists during execution of cli_asyncExportDocuments() function
 struct Helper : public QObject {
+    // Image writers share the document's graphics context.
+    std::mutex imageExportMutex;
     // Task manager object to be used
     TaskManager taskMgr;
     // Counter decremented for each finished export task, when 0 is reached then quit
@@ -127,6 +130,9 @@ void exportDocument(const DocumentPtr& doc, const FilePath& filepath, Helper* he
     MessageCollecter errorCollect;
     errorCollect.only(MessageType::Error);
     const IO::Format format = appModule->ioSystem()->probeFormat(filepath);
+    std::unique_lock<std::mutex> imageLock(helper->imageExportMutex, std::defer_lock);
+    if (format == IO::Format_Image)
+        imageLock.lock();
     const ApplicationItem appItems[] = { ApplicationItem{doc} };
     const bool okExport = appModule->ioSystem()->exportApplicationItems()
                 .targetFile(filepath)

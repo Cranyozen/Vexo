@@ -372,7 +372,10 @@ OccHandle<Image_AlienPixMap> ImageWriter::createImage(OccHandle<V3d_View> view)
     if (!okPixmap)
         return {};
 
+#ifndef OCCT_STATIC_BUILD
+    // The compact Windows build uses WIC, which needs the native BGR layout.
     pixmap->SetFormat(Image_Format_RGB);
+#endif
     return pixmap;
 }
 
