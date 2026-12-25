@@ -161,22 +161,39 @@ cmake --build build-service
 
 打包脚本检查 TKService 导出符号和 DLL 依赖，保留模型自身的贴图，省去未使用的 OCCT 预设纹理和生成头文件。输出目录必须是新目录，可通过 `-Destination` 指定。缺少重编所需的 SDK 时，单独运行 `.\scripts\windows-local\package.ps1` 即可沿用原版 TKService 及其依赖。两种方式都保留原始 `dist`。
 
-### Windows Qt 5 静态 OCCT 精简版
+### Windows Qt 6 静态精简版
 
-本地可选构建需要完整的 OCCT 7.9.3 源码、配套头文件和原始 `dist/runtime`，以及前述 SDK 中的 FreeType 和 RapidJSON。请在有 CMake、Ninja 和 7-Zip 的 x64 Visual Studio 开发者 PowerShell 中执行。
+Windows 精简版和 `.github/workflows/ci_windows.yml` 使用相同的 Qt 6.8.3、OCCT 7.9.0 和 Assimp 6.0.5。CI 使用动态 Qt，精简版单独编译静态 Qt，保留桌面 OpenGL、Windows 平台、SVG 图标和 ZIP 私有接口。Qt Network、SQL、打印及部分控件已关闭。构建时脚本会检查 Qt 版本与 Windows CI 是否一致。
 
-```powershell
-.\scripts\windows-local\build-compact.ps1 -ThirdParty $third
-.\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Compact/vexo.exe
-```
+在 x64 Visual Studio 开发者 PowerShell 中准备 CMake、Ninja、7-Zip、Python 3.8+、原始 `dist/runtime` 和以下源码。请在仓库根目录运行。
 
-生成的 `out/Vexo-Compact.7z` 可独立解压。主程序静态链接 OCCT，使用内嵌着色器和英文消息。图像读写使用 Windows WIC，并补充 TGA 贴图解码和单帧 GIF 调色板生成。保存视图时使用 `.gif` 扩展名。其他编解码器支持仍可能与 FreeImage 有差异。
-
-精简版使用 OCCT 内置线程池，无需 TBB。加上 `-TestImages` 会额外构建转换工具，检查普通和 RLE 压缩的 TGA 贴图，以及同一次转换中导出的 GIF 和 PNG。转换工具仅用于测试，不打入便携包。
+- 将 Qt 6.8.3 的 qtbase、qtsvg 源码 ZIP 解压至 `out/q6`。首次构建加上 `-BuildQt`，默认 SDK 生成于 `out/q6/sdk`。后续可省略该开关，或用 `-StaticQt` 指定已构建的 SDK。
+- 使用 Windows CI 的 OCCT SDK 和完整源码，源码提交为 `858dd02fed80c8ca68cf1d70a6e03ecf97f849ca`，默认解压至 `out/q6/OCCT-858dd02fed80c8ca68cf1d70a6e03ecf97f849ca`，可用 `-OcctSource` 覆盖。SDK 中的 `opencascade-7.9.0` 和 `3rdparty-vc14-64` 应位于同一目录。
+- 将 Assimp 6.0.5 源码解压至 `out/assimp-6.0.5`。传入 `-AssimpSource` 时只编译项目使用的九个导入器，包括 ZPAC 内部的 OBJ。省略时使用 `deps/assimp-6.0.5` 的动态库。
 
 ```powershell
-.\scripts\windows-local\build-compact.ps1 -ThirdParty $third -TestImages
+$third = "$PWD/OpenCASCADE-7.9.0-vc14-64/3rdparty-vc14-64"
+.\scripts\windows-local\build-compact.ps1 -BuildQt -ThirdParty $third -AssimpSource out/assimp-6.0.5 -CompactTables -Destination out/Vexo-Qt683 -TestImages
+.\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Qt683/vexo.exe
 ```
+
+精简版使用 OCCT 内置线程池和 Windows WIC，补充 TGA 贴图解码及单帧 GIF 调色板生成。其他编解码器支持可能与 FreeImage 有差异。`-TestImages` 会额外编译命令行转换工具，测试普通和 RLE 压缩 TGA 及同时导出 GIF、PNG。精简包只包含图形主程序，标准 CI 包同时包含转换工具。
+
+此包用于本地验证。对外分发前请核对 Qt 和第三方组件的许可条件，准备对应源码、重新链接所需材料及说明。打包脚本仅附带许可文本。
+
+#### OCCT 体积优化
+
+在以上命令中可单独或同时加入以下选项。实测环境为 OCCT 7.9.0、MSVC x64、Release。
+
+- `-CompactTables` 需要 Python 3.8 或更高版本。在构建目录生成 Bernstein 表和字符转换表的紧凑实现，保留双精度舍入差值，合并重复编码页。每次打包前将生成的库与原始 OCCT 实现逐项比对，结果不一致时停止构建。
+- `-OcctLto` 在 `out/q6/occgl` 中使用 MSVC 全程序优化编译 OCCT。该选项减小解压体积，会延长链接时间并增加构建内存占用。7z 体积可能增加。若更看重下载体积，可以只用 `-CompactTables`。
+
+```powershell
+.\scripts\windows-local\build-compact.ps1 -ThirdParty $third -AssimpSource out/assimp-6.0.5 -CompactTables -OcctLto -Destination out/Vexo-OCSlim -TestImages
+.\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-OCSlim/vexo.exe
+```
+
+#### 增量升级包
 
 如果已有上一版解压目录，可用以下命令生成只包含变更文件的升级包。
 

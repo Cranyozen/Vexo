@@ -1,4 +1,7 @@
-param([string]$Package = "$PSScriptRoot/../../out/Vexo-Windows-x64-Release")
+param(
+    [string]$Package = "$PSScriptRoot/../../out/Vexo-Windows-x64-Release",
+    [switch]$CompactTables
+)
 $ErrorActionPreference = 'Stop'
 $folder = (Get-Item -LiteralPath $Package).FullName.TrimEnd('\')
 if (!(Test-Path -LiteralPath "$folder/vexo.exe" -PathType Leaf)) { throw "Missing vexo.exe in $folder" }
@@ -13,7 +16,10 @@ Push-Location -LiteralPath $folder
 try {
     # BCJ2 separates x86 call and jump addresses. Share a dictionary across
     # DLLs and encode the two address streams as aligned 32-bit values.
-    & $sevenZip a -t7z -mx9 -ms=on -m0=BCJ2 -m1=LZMA:d=96m:fb=273:mc=1000 `
+    # Separate even and odd literal positions for the compact OCCT build.
+    $main = '-m1=LZMA:d=96m:fb=273:mc=1000'
+    if ($CompactTables) { $main += ':lp=1' }
+    & $sevenZip a -t7z -mx9 -ms=on -m0=BCJ2 $main `
         -m2=LZMA:d=8m:fb=273:lc=0:lp=2 -m3=LZMA:d=8m:fb=273:lc=0:lp=2 `
         -mb0:1 -mb0s1:2 -mb0s2:3 $archive '*'
     if ($LASTEXITCODE) { throw '7-Zip compression failed' }
