@@ -125,10 +125,17 @@ jobs:
         $package = New-Item -ItemType Directory -Path build/deploy
         Copy-Item build/Release/vexo.exe, build/Release/vexo-conv.exe, build/Release/*.dll, LICENSE.txt -Destination $package
         Set-Location $package
-        windeployqt --release --no-translations --no-opengl-sw --compiler-runtime vexo.exe vexo-conv.exe
+        windeployqt --release --no-translations --no-opengl-sw --no-compiler-runtime vexo.exe vexo-conv.exe
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        # Use app-local runtime DLLs instead of bundling the VC++ installer.
+        $crt = Get-ChildItem "$env:VCToolsRedistDir/x64/Microsoft.VC*.CRT/*.dll"
+        if (!$crt) { throw 'Missing MSVC x64 redistributable DLLs' }
+        Copy-Item -LiteralPath $crt.FullName -Destination .
         Set-Location $env:GITHUB_WORKSPACE
-        ./scripts/windows-local/package.ps1 -Source build/deploy -Service build-service/TKService.dll -Destination Vexo-Windows-x64-Release
+        ./scripts/windows-local/package.ps1 -Source build/deploy -Service build-service/TKService.dll -Destination build/Vexo-Windows-x64-Release
+        ./scripts/windows-local/archive.ps1 -Package build/Vexo-Windows-x64-Release
+        7z x build/Vexo-Windows-x64-Release.7z -oVexo-Windows-x64-Release
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
         Set-Location Vexo-Windows-x64-Release
         if (!(Test-Path platforms/qwindows.dll)) { throw 'Missing Qt Windows plugin' }
         $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -151,6 +158,6 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: Vexo-Windows-x64-Release
-        path: Vexo-Windows-x64-Release/
-        compression-level: 9
+        path: build/Vexo-Windows-x64-Release.7z
+        compression-level: 0
         if-no-files-found: error

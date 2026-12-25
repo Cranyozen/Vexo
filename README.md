@@ -154,7 +154,10 @@ cmake -S cmake/lean-service -B build-service -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-service
 .\scripts\windows-local\package.ps1 -Service build-service/TKService.dll
 .\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Windows-x64-Release/vexo.exe
+.\scripts\windows-local\archive.ps1
 ```
+
+最后一步需要 7-Zip。脚本将发布目录压缩为同级的 `Vexo-Windows-x64-Release.7z`，校验存档完整性，超过 25,000,000 字节时发出警告。可通过 `-Package` 指定其他发布目录。为避免混入旧文件，脚本不会更新已有存档。Windows CI 解压后验证程序启动和 STEP 转换，下载的 Actions ZIP 内含该 7z 文件。
 
 打包脚本检查 TKService 导出符号和 DLL 依赖，保留模型自身的贴图，省去未使用的 OCCT 预设纹理和生成头文件。输出目录必须是新目录，可通过 `-Destination` 指定。缺少重编所需的 SDK 时，单独运行 `.\scripts\windows-local\package.ps1` 即可沿用原版 TKService 及其依赖。两种方式都保留原始 `dist`。
 
