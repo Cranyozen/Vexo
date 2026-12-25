@@ -167,9 +167,10 @@ jobs:
           frameworks="$app/Contents/Frameworks"
           for lib in "$frameworks"/libTK*.dylib; do
             changes=()
-            deps=$(otool -L "$lib" | awk 'NR > 2 && $1 ~ /\/libTK[^/]*[.]dylib$/ {print $1}')
+            deps=$(otool -L "$lib" | awk 'NR > 2 {print $1}')
             for dep in $deps; do
               name=${dep##*/}
+              [[ "$name" == libTK*.dylib ]] || continue
               test -f "$frameworks/$name" || { echo "::error::Missing bundled $name"; exit 1; }
               if [[ "$dep" != "@loader_path/$name" ]]; then
                 changes+=(-change "$dep" "@loader_path/$name")
