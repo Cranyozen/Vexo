@@ -161,6 +161,35 @@ cmake --build build-service
 
 打包脚本检查 TKService 导出符号和 DLL 依赖，保留模型自身的贴图，省去未使用的 OCCT 预设纹理和生成头文件。输出目录必须是新目录，可通过 `-Destination` 指定。缺少重编所需的 SDK 时，单独运行 `.\scripts\windows-local\package.ps1` 即可沿用原版 TKService 及其依赖。两种方式都保留原始 `dist`。
 
+### Windows Qt 5 静态 OCCT 精简版
+
+本地可选构建需要完整的 OCCT 7.9.3 源码、配套头文件和原始 `dist/runtime`，以及前述 SDK 中的 FreeType 和 RapidJSON。请在有 CMake、Ninja 和 7-Zip 的 x64 Visual Studio 开发者 PowerShell 中执行。
+
+```powershell
+.\scripts\windows-local\build-compact.ps1 -ThirdParty $third
+.\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Compact/vexo.exe
+```
+
+生成的 `out/Vexo-Compact.7z` 可独立解压。主程序静态链接 OCCT，使用内嵌着色器和英文消息。图像读写使用 Windows WIC，并补充 TGA 贴图解码和单帧 GIF 调色板生成。保存视图时使用 `.gif` 扩展名。其他编解码器支持仍可能与 FreeImage 有差异。
+
+精简版使用 OCCT 内置线程池，无需 TBB。加上 `-TestImages` 会额外构建转换工具，检查普通和 RLE 压缩的 TGA 贴图，以及同一次转换中导出的 GIF 和 PNG。转换工具仅用于测试，不打入便携包。
+
+```powershell
+.\scripts\windows-local\build-compact.ps1 -ThirdParty $third -TestImages
+```
+
+如果已有上一版解压目录，可用以下命令生成只包含变更文件的升级包。
+
+```powershell
+.\scripts\windows-local\new-compact-update.ps1 -Base .\out\Vexo-Windows-x64-Release
+```
+
+解压升级包后，在解压目录运行下方命令。将路径替换为原版所在目录和新的目标目录。脚本检查每个文件的 SHA-256，验证通过后才创建目标目录。旧目录保持不变。启动新目录里的 `vexo.exe`。
+
+```powershell
+.\expand-compact.ps1 -Base C:\Apps\Vexo-Windows-x64-Release -Destination C:\Apps\Vexo-Compact
+```
+
 ## 验证
 
 1. 启动 `dist/vexo.exe`，打开 `tests/inputs/cube.step`，确认模型、工具栏图标与中文菜单正常。

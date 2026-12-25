@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.20)
+project(VexoCompactOCCT LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_FLAGS_RELEASE "/O1 /Gy /Gw /DNDEBUG")
+file(GLOB freetype "${THIRD_PARTY}/freetype-*")
+file(GLOB rapidjson "${THIRD_PARTY}/rapidjson-*")
+file(GLOB toolkits "${RUNTIME}/TK*.dll")
+foreach(dll IN LISTS toolkits)
+    get_filename_component(tk "${dll}" NAME_WE)
+    file(STRINGS "${OCCT_SOURCE}/src/${tk}/PACKAGES" packages)
+    foreach(package IN LISTS packages)
+        file(STRINGS "${OCCT_SOURCE}/src/${package}/FILES" files REGEX "[.](cxx|cpp|c)$")
+        foreach(file IN LISTS files)
+            list(APPEND sources "${OCCT_SOURCE}/src/${package}/${file}")
+            # Dynamic plugins each export PLUGINFACTORY. Vexo registers its
+            # document drivers directly when linked into a single executable.
+            if(file MATCHES "Drivers[.]cxx$")
+                set_source_files_properties("${OCCT_SOURCE}/src/${package}/${file}"
+                    PROPERTIES COMPILE_DEFINITIONS OCCT_NO_PLUGINS)
+            endif()
+            # The geometry PCH pulls in a restricted Windows API. These
+            # platform files must include windows.h with their own macros.
+            if(package MATCHES "^(OpenGl|WNT|Image|Media|OSD|Font|Aspect|Standard|NCollection)$")
+                set_source_files_properties("${OCCT_SOURCE}/src/${package}/${file}"
+                    PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+            endif()
+        endforeach()
+    endforeach()
+endforeach()
+include(wic.cmake)
+add_library(VexoOCCT STATIC ${sources})
+target_compile_definitions(VexoOCCT PRIVATE OCCT_STATIC_BUILD HAVE_FREETYPE HAVE_RAPIDJSON UNICODE _UNICODE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(VexoOCCT PRIVATE /utf-8 /bigobj /W0)
+target_include_directories(VexoOCCT PRIVATE "${OCCT_INCLUDE}" "${freetype}/include" "${rapidjson}/include")
+target_precompile_headers(VexoOCCT PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:<TKBRep_pch.hxx$<ANGLE-R>>")

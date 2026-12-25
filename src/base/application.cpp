@@ -190,10 +190,12 @@ gsl::span<const char*> Application::envOpenCascadeOptions()
 gsl::span<const char*> Application::envOpenCascadePaths()
 {
     static const char* arrayPathName[] = {
+#ifndef OCCT_STATIC_BUILD
         "CSF_SHMessage",
-        "CSF_MDTVTexturesDirectory",
         "CSF_ShadersDirectory",
         "CSF_XSMessage",
+#endif
+        "CSF_MDTVTexturesDirectory",
         "CSF_TObjMessage",
         "CSF_StandardDefaults",
         "CSF_PluginDefaults",

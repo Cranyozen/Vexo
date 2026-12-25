@@ -118,6 +118,19 @@ if(OpenCASCADE_FOUND)
         endif()
     endif()
 
+    if(Vexo_CompactOCCT)
+        # One static archive lets the linker discard unused toolkit code.
+        add_library(VexoOCCT STATIC IMPORTED)
+        set_target_properties(VexoOCCT PROPERTIES IMPORTED_LOCATION "${Vexo_CompactOCCT}")
+        target_link_libraries(VexoOCCT INTERFACE "${Vexo_FreeTypeLibrary}"
+            windowscodecs winmm ws2_32 psapi ole32 oleaut32 shell32 advapi32 gdi32 user32 opengl32)
+        list(APPEND Vexo_CompileDefinitions OCCT_STATIC_BUILD HAVE_RAPIDJSON)
+        foreach(OccTK IN LISTS OpenCASCADE_TOOLKITS)
+            add_library(${OccTK} ALIAS VexoOCCT)
+        endforeach()
+        return()
+    endif()
+
     foreach(OccTK ${OpenCASCADE_TOOLKITS})
         add_library(${OccTK} SHARED IMPORTED)
         set_target_properties(
