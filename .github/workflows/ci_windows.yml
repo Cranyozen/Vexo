@@ -1,6 +1,10 @@
 name: Windows x64
 
-on: [push]
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['v*']
+  workflow_call:
 
 jobs:
   build-windows:
