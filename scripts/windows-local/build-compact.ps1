@@ -7,7 +7,7 @@ param(
     [switch]$BuildQt,
     [string]$StaticQt = "$PSScriptRoot/../../out/q6/sdk",
     [string]$OcctSource = "$PSScriptRoot/../../out/q6/OCCT-858dd02fed80c8ca68cf1d70a6e03ecf97f849ca",
-    [switch]$CompactTables,
+    [switch]$CompactTables = $true,
     [switch]$OcctLto,
     [switch]$TestImages
 )

@@ -47,17 +47,30 @@ jobs:
             xvfb xauth locales dpkg-dev
           sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15
 
+      - name: Install macOS Qt SDK
+        if: runner.os == 'macOS'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          cache: true
+          set-env: false
+        id: qt
+
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
+        env:
+          QT_SDK: ${{ steps.qt.outputs.qt-root-dir }}
         run: |
-          brew install qt@6 assimp
+          brew install assimp
           # Keep OCCT on the supported 7.9.3 formula.
           brew tap-new local/pinned
           formula="$(brew --repo local/pinned)/Formula/opencascade.rb"
           curl -fsSL https://raw.githubusercontent.com/Homebrew/homebrew-core/a8a19dc560345e127253bf8f20c53e8d2ffabdf3/Formula/o/opencascade.rb -o "$formula"
           sed -i '' '/no_autobump!/d' "$formula"
           brew install local/pinned/opencascade
-          echo "CMAKE_PREFIX_PATH=$(brew --prefix qt@6):$(brew --prefix local/pinned/opencascade)" >> "$GITHUB_ENV"
+          test -x "$QT_SDK/bin/macdeployqt"
+          echo "QT_SDK=$QT_SDK" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$QT_SDK:$(brew --prefix local/pinned/opencascade)" >> "$GITHUB_ENV"
 
       - name: Build GUI, converter and tests
         run: |
@@ -122,19 +135,35 @@ jobs:
       - name: Deploy and sign macOS application
         if: runner.os == 'macOS'
         run: |
+          check_conversion() {
+            local exe="$1" output="$2"
+            echo "Checking STEP conversion with $exe"
+            if ! "$exe" --no-progress tests/inputs/cube.step -e "$output"; then
+              otool -L "$exe"
+              xcrun lldb --batch -o run -k 'thread backtrace all' -- \
+                "$exe" --no-progress tests/inputs/cube.step -e build/diagnostic.stl || true
+              return 1
+            fi
+            test -s "$output"
+          }
+          check_conversion build/vexo-conv build/before-deploy.stl
           app=build/vexo.app
           cli="$app/Contents/MacOS/vexo-conv"
           test -x "$app/Contents/MacOS/vexo"
           cp build/vexo-conv "$cli"
           cp LICENSE.txt "$app/Contents/Resources/"
           strip -x "$app/Contents/MacOS/vexo" "$cli"
-          macdeployqt "$app" -executable="$cli" -always-overwrite
+          "$QT_SDK/bin/macdeployqt" "$app" -executable="$cli" -always-overwrite 2>&1 | tee build/deploy.log
+          if grep -q 'ERROR:' build/deploy.log; then
+            echo "::error::macdeployqt reported deployment errors"
+            exit 1
+          fi
+          test -d "$app/Contents/Frameworks/QtSvg.framework"
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/vexo" --version
           "$cli" --version
-          "$cli" --no-progress tests/inputs/cube.step -e build/check.stl
-          test -s build/check.stl
+          check_conversion "$cli" build/check.stl
           ditto -c -k --zlibCompressionLevel 9 --keepParent "$app" "$PACKAGE.zip"
           du -sh "$app" "$PACKAGE.zip"
           echo "artifact=$PACKAGE.zip" >> "$GITHUB_ENV"

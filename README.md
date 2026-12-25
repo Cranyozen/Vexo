@@ -157,7 +157,9 @@ cmake --build build-service
 .\scripts\windows-local\archive.ps1
 ```
 
-最后一步需要 7-Zip。脚本将发布目录压缩为同级的 `Vexo-Windows-x64-Release.7z`，校验存档完整性，超过 25,000,000 字节时发出警告。可通过 `-Package` 指定其他发布目录。为避免混入旧文件，脚本不会更新已有存档。Windows CI 解压后验证程序启动和 STEP 转换，下载的 Actions ZIP 内含该 7z 文件。
+本地打包的最后一步需要 7-Zip。脚本将发布目录压缩为同级的 `Vexo-Windows-x64-Release.7z`，校验存档完整性，超过 25,000,000 字节时发出警告。可通过 `-Package` 指定其他发布目录。为避免混入旧文件，脚本不会更新已有存档。
+
+Windows CI 在发布目录中验证程序启动和 STEP 转换，然后直接上传该目录。下载 GitHub Actions 产物后，解压一次 ZIP 即可运行。
 
 打包脚本检查 TKService 导出符号和 DLL 依赖，保留模型自身的贴图，省去未使用的 OCCT 预设纹理和生成头文件。输出目录必须是新目录，可通过 `-Destination` 指定。缺少重编所需的 SDK 时，单独运行 `.\scripts\windows-local\package.ps1` 即可沿用原版 TKService 及其依赖。两种方式都保留原始 `dist`。
 
@@ -173,7 +175,7 @@ Windows 精简版和 `.github/workflows/ci_windows.yml` 使用相同的 Qt 6.8.3
 
 ```powershell
 $third = "$PWD/OpenCASCADE-7.9.0-vc14-64/3rdparty-vc14-64"
-.\scripts\windows-local\build-compact.ps1 -BuildQt -ThirdParty $third -AssimpSource out/assimp-6.0.5 -CompactTables -Destination out/Vexo-Qt683 -TestImages
+.\scripts\windows-local\build-compact.ps1 -BuildQt -ThirdParty $third -AssimpSource out/assimp-6.0.5 -Destination out/Vexo-Qt683 -TestImages
 .\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Qt683/vexo.exe
 ```
 
@@ -183,13 +185,14 @@ $third = "$PWD/OpenCASCADE-7.9.0-vc14-64/3rdparty-vc14-64"
 
 #### OCCT 体积优化
 
-在以上命令中可单独或同时加入以下选项。实测环境为 OCCT 7.9.0、MSVC x64、Release。
+Windows 精简版默认启用 DataMin（`-CompactTables`），需要 Python 3.8 或更高版本。构建时生成紧凑的 Bernstein 表和字符转换表，保留双精度舍入差值，合并重复编码页。每次打包前将生成的库与原始 OCCT 实现逐项比对，结果不一致时停止构建。
 
-- `-CompactTables` 需要 Python 3.8 或更高版本。在构建目录生成 Bernstein 表和字符转换表的紧凑实现，保留双精度舍入差值，合并重复编码页。每次打包前将生成的库与原始 OCCT 实现逐项比对，结果不一致时停止构建。
-- `-OcctLto` 在 `out/q6/occgl` 中使用 MSVC 全程序优化编译 OCCT。该选项减小解压体积，会延长链接时间并增加构建内存占用。7z 体积可能增加。若更看重下载体积，可以只用 `-CompactTables`。
+如需使用原始表或没有 Python，可在 PowerShell 中传入 `-CompactTables:$false`。直接配置 `cmake/compact-occt` 时可用 `-DVexo_CompactTables=OFF` 关闭。
+
+可选的 `-OcctLto` 在 `out/q6/occgl` 中使用 MSVC 全程序优化编译 OCCT。实测该选项减小解压体积，但会延长链接时间并增加构建内存占用，7z 体积也可能增加。
 
 ```powershell
-.\scripts\windows-local\build-compact.ps1 -ThirdParty $third -AssimpSource out/assimp-6.0.5 -CompactTables -OcctLto -Destination out/Vexo-OCSlim -TestImages
+.\scripts\windows-local\build-compact.ps1 -ThirdParty $third -AssimpSource out/assimp-6.0.5 -OcctLto -Destination out/Vexo-OCSlim -TestImages
 .\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-OCSlim/vexo.exe
 ```
 
