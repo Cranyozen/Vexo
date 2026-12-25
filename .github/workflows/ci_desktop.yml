@@ -162,10 +162,31 @@ jobs:
             exit 1
           fi
           test -d "$app/Contents/Frameworks/QtSvg.framework"
+          # Keep OCCT RTTI in a single set of libraries. A transitive @rpath
+          # reference can otherwise load a second copy from Homebrew.
+          frameworks="$app/Contents/Frameworks"
+          for lib in "$frameworks"/libTK*.dylib; do
+            changes=()
+            deps=$(otool -L "$lib" | awk 'NR > 2 && $1 ~ /\/libTK[^/]*[.]dylib$/ {print $1}')
+            for dep in $deps; do
+              name=${dep##*/}
+              test -f "$frameworks/$name" || { echo "::error::Missing bundled $name"; exit 1; }
+              if [[ "$dep" != "@loader_path/$name" ]]; then
+                changes+=(-change "$dep" "@loader_path/$name")
+              fi
+            done
+            if (( ${#changes[@]} )); then
+              install_name_tool "${changes[@]}" "$lib"
+            fi
+          done
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/vexo" --version
-          "$cli" --version
+          DYLD_PRINT_LIBRARIES=1 "$cli" --version 2>build/loaded-libraries.log
+          if grep -E '/(opt/homebrew|usr/local)/.*/libTK[^/]*[.]dylib' build/loaded-libraries.log; then
+            echo "::error::Bundled converter loaded external OCCT libraries"
+            exit 1
+          fi
           check_conversion "$cli" build/check.stl
           ditto -c -k --zlibCompressionLevel 9 --keepParent "$app" "$PACKAGE.zip"
           du -sh "$app" "$PACKAGE.zip"
