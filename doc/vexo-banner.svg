@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">Vexo · 3D 模型查看与转换</title>
+  <desc id="desc">深色等轴网格上，蓝绿立体 V 标有宽度和高度尺寸。</desc>
+  <defs>
+    <radialGradient id="light" cx="73%" cy="55%" r="58%">
+      <stop stop-color="#203d48"/>
+      <stop offset="1" stop-color="#151a21"/>
+    </radialGradient>
+    <linearGradient id="fade">
+      <stop offset=".28" stop-color="white" stop-opacity="0"/>
+      <stop offset=".72" stop-color="white"/>
+    </linearGradient>
+    <mask id="right"><rect width="1200" height="360" fill="url(#fade)"/></mask>
+    <pattern id="grid" width="96" height="56" patternUnits="userSpaceOnUse">
+      <path d="M0 0L96 56M0 56L96 0M48 0V56M0 0V56M96 0V56"
+            fill="none" stroke="#83c4da" stroke-opacity=".13" stroke-width=".8"/>
+    </pattern>
+    <path id="tick" d="M-5 5L5-5" stroke="#a1fff0" stroke-width="1.6"/>
+  </defs>
+  <rect width="1200" height="360" fill="url(#light)"/>
+  <rect width="1200" height="360" fill="url(#grid)" mask="url(#right)"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="86" y="99" fill="#66e4d5" font-size="17" font-weight="600" letter-spacing="4">CAD  /  MESH  /  SCENE</text>
+    <text x="78" y="218" fill="#f4f8ff" font-size="132" font-weight="700" letter-spacing="-6">Vexo</text>
+    <text x="86" y="276" fill="#cad8e7" font-size="30" letter-spacing="2"
+          font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">3D 模型查看与转换</text>
+  </g>
+  <g transform="translate(865 192)">
+    <g fill="none" stroke="#88bace" stroke-opacity=".6">
+      <path d="M0-180V160M-226 0H226" stroke-dasharray="12 5 2 5"/>
+      <path d="M-139.5-99V-163M139.5-99V-163M-139.5-151H-38M38-151H139.5
+               M85-121.5H206M8 135H206M194-121.5V-28M194 41V135"/>
+    </g>
+    <use xlink:href="#tick" x="-139.5" y="-151"/>
+    <use xlink:href="#tick" x="139.5" y="-151"/>
+    <use xlink:href="#tick" x="194" y="-121.5"/>
+    <use xlink:href="#tick" x="194" y="135"/>
+    <g font-family="Consolas, monospace" font-size="17" fill="#a1fff0" text-anchor="middle">
+      <text y="-145">62.00</text>
+      <text transform="translate(194 7) rotate(-90)" y="6">57.00</text>
+    </g>
+    <!-- Vexo appicon, in its original 64-unit coordinate system -->
+    <g transform="scale(4.5) translate(-32 -32)">
+      <path fill="#5374ED" d="M1 13L15 5 34 42 32 62 21 56Z"/>
+      <path fill="#91B1FF" d="M1 13L15 5 25 11 11 19Z"/>
+      <path fill="#344AAF" d="M11 19L25 11 40 42 32 62Z"/>
+      <path fill="#1AA6AA" d="M21 56L39 11 49 5 32 62Z"/>
+      <path fill="#50E3CE" d="M32 62L21 56 39 11 63 13 43 56Z"/>
+      <path fill="#1BA8B2" d="M21 56L39 11 53 19 32 62Z"/>
+      <path fill="#A1FFF0" d="M39 11L49 5 63 13 53 19Z"/>
+    </g>
+  </g>
+</svg>
