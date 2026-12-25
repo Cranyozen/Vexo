@@ -139,13 +139,16 @@ jobs:
             local exe="$1" output="$2"
             echo "Checking STEP conversion with $exe"
             if ! "$exe" --no-progress tests/inputs/cube.step -e "$output"; then
+              echo "::error::STEP conversion failed with $exe"
               otool -L "$exe"
-              xcrun lldb --batch -o run -k 'thread backtrace all' -- \
-                "$exe" --no-progress tests/inputs/cube.step -e build/diagnostic.stl || true
+              xcrun lldb --batch -o run -k 'bt 15' -k 'thread backtrace all' -- \
+                "$exe" --no-progress tests/inputs/cube.step -e build/diagnostic.stl 2>&1 | tee build/lldb.log || true
+              awk '/stop reason =|frame #[0-9]+:/ && ++n <= 16 {print "::notice::" $0}' build/lldb.log
               return 1
             fi
-            test -s "$output"
+            test -s "$output" || { echo "::error::Missing or empty $output"; return 1; }
           }
+          trap 'echo "::error::macOS deployment failed at $BASH_COMMAND"' ERR
           check_conversion build/vexo-conv build/before-deploy.stl
           app=build/vexo.app
           cli="$app/Contents/MacOS/vexo-conv"
@@ -155,7 +158,7 @@ jobs:
           strip -x "$app/Contents/MacOS/vexo" "$cli"
           "$QT_SDK/bin/macdeployqt" "$app" -executable="$cli" -always-overwrite 2>&1 | tee build/deploy.log
           if grep -q 'ERROR:' build/deploy.log; then
-            echo "::error::macdeployqt reported deployment errors"
+            awk '/ERROR:/ && ++n <= 5 {print "::error::" $0}' build/deploy.log
             exit 1
           fi
           test -d "$app/Contents/Frameworks/QtSvg.framework"
