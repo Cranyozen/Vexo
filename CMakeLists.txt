@@ -172,6 +172,13 @@ if(QT_FOUND)
     endif()
 endif()
 
+# Qt 6.8.3's FindWrapOpenGL adds AGL even when the macOS SDK no longer ships it.
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND TARGET WrapOpenGL::WrapOpenGL)
+    get_target_property(_gl_links WrapOpenGL::WrapOpenGL INTERFACE_LINK_LIBRARIES)
+    list(FILTER _gl_links EXCLUDE REGEX "^(-framework AGL|.*/AGL[.]framework(/.*)?)$")
+    set_property(TARGET WrapOpenGL::WrapOpenGL PROPERTY INTERFACE_LINK_LIBRARIES "${_gl_links}")
+endif()
+
 #qt_standard_project_setup()
 set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC OFF)
