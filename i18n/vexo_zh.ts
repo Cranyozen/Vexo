@@ -560,12 +560,12 @@ If activated, deflection used for the polygonalisation of each edge will be `Cho
         <location filename="../src/app/commands_file.cpp" line="52"/>
         <source>%1 files(%2)</source>
         <extracomment>%1 is the format identifier and %2 is the file filters string</extracomment>
-        <translation>%1 文件（%2）</translation>
+        <translation>%1 文件(%2)</translation>
     </message>
     <message>
         <location filename="../src/app/commands_file.cpp" line="94"/>
         <source>All files(*.*)</source>
-        <translation>所有文件（*.*）</translation>
+        <translation>所有文件(*.*)</translation>
     </message>
     <message>
         <location filename="../src/app/commands_file.cpp" line="96"/>
