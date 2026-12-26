@@ -24,6 +24,7 @@
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
+#include <Aspect_GraphicDeviceDefinitionError.hxx>
 #include <QAction>
 #include <QElapsedTimer>
 #include <QtWidgets/QComboBox>
@@ -35,6 +36,7 @@
 #include <QtWidgets/QStyle>
 
 #include <memory>
+#include <optional>
 
 namespace Vexo {
 
@@ -226,8 +228,15 @@ void TestTheme::LightTheme_test()
 
 void TestTheme::RefreshSelectionHighlight_test()
 {
-    GraphicsScene scene;
-    const auto view = IO::ImageWriter::createV3dView(&scene, IO::ImageWriter::Parameters{});
+    // Selection owners belong to the AIS context and need no native window.
+    std::optional<GraphicsScene> storage;
+    try {
+        storage.emplace();
+    }
+    catch (const Aspect_GraphicDeviceDefinitionError& error) {
+        QSKIP(error.GetMessageString());
+    }
+    auto& scene = *storage;
     scene.refreshSelectionHighlight();
     QCOMPARE(scene.selectedCount(), 0);
     auto first = makeOccHandle<AIS_Shape>(BRepPrimAPI_MakeBox(1, 1, 1).Shape());
@@ -250,18 +259,25 @@ void TestTheme::RefreshSelectionHighlight_test()
 
 void TestTheme::ThumbnailFraming_test()
 {
-    GraphicsScene scene;
+    std::optional<GraphicsScene> scene;
     IO::ImageWriter::Parameters params;
     params.width = 300;
     params.height = 600;
-    const auto view = IO::ImageWriter::createV3dView(&scene, params);
+    OccHandle<V3d_View> view;
+    try {
+        view = IO::ImageWriter::createV3dView(&scene.emplace(), params);
+    }
+    catch (const Aspect_GraphicDeviceDefinitionError& error) {
+        QSKIP(error.GetMessageString());
+    }
+    QVERIFY(view);
     const gp_Pnt corner(1200, -800, 350);
     const gp_Pnt opposite(1210, -790, 360);
     auto box = makeOccHandle<AIS_Shape>(BRepPrimAPI_MakeBox(corner, opposite).Shape());
     box->SetDisplayMode(AIS_Shaded);
-    scene.addObject(box);
+    scene->addObject(box);
     // A second presentation at the origin must not influence the framing.
-    scene.addObject(makeOccHandle<AIS_Shape>(BRepPrimAPI_MakeBox(1, 1, 1).Shape()));
+    scene->addObject(makeOccHandle<AIS_Shape>(BRepPrimAPI_MakeBox(1, 1, 1).Shape()));
     Bnd_Box bounds;
     bounds.Add(corner);
     bounds.Add(opposite);

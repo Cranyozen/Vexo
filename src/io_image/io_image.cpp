@@ -326,6 +326,33 @@ OccHandle<Image_AlienPixMap> ImageWriter::renderThumbnail(
     auto pixels = makeOccHandle<Image_AlienPixMap>();
     if (!view.ToPixMap(*pixels, options))
         return {};
+    if (pixels->Format() != Image_Format_RGBA && pixels->Format() != Image_Format_BGRA)
+        return {};
+
+    // Some window buffers return opaque alpha even for the clear color.
+    // FitAll leaves a margin, so use the corner to detect this case.
+    if (pixels->Row(0)[3] == 255) {
+        view.SetBackgroundColor(Quantity_NOC_WHITE);
+        Image_AlienPixMap white;
+        if (!view.ToPixMap(white, options) || white.Format() != pixels->Format())
+            return {};
+
+        // The white and black renders differ by the uncovered fraction.
+        // This preserves black geometry as well as partially covered edges.
+        for (int y = 0; y < height; ++y) {
+            auto* dst = pixels->ChangeRow(y);
+            const auto* src = white.Row(y);
+            for (int x = 0; x < width; ++x, dst += 4, src += 4) {
+                const int delta = (src[0] - dst[0]) + (src[1] - dst[1]) + (src[2] - dst[2]);
+                const int alpha = 255 - std::max(0, (delta + 1) / 3);
+                dst[3] = alpha;
+                if (alpha > 0 && alpha < 255) {
+                    for (int c = 0; c < 3; ++c)
+                        dst[c] = std::min(255, (dst[c] * 255 + alpha / 2) / alpha);
+                }
+            }
+        }
+    }
     return pixels;
 }
 
