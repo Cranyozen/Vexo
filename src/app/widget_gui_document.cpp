@@ -639,20 +639,28 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
             button->quarterTurnLabel = label;
             button->oppositeEdgeLabel = oppositeEdgeLabel;
         }
-        connect(button, &QToolButton::clicked, this, [this, button, axis, sign] {
-            const double angle = button->followsFace ? button->angle : 0.;
-            m_guiDoc->runViewCameraAnimation([axis, sign, angle](OccHandle<V3d_View> view) {
+        connect(button, &QToolButton::clicked, this, [this, axis, sign] {
+            const auto animation = m_guiDoc->viewCameraAnimation();
+            const bool continuing = animation->isRunning();
+            m_guiDoc->runViewCameraAnimation([axis, sign, animation, continuing](OccHandle<V3d_View> view) {
                 const auto camera = view->Camera();
+                // Keep the displayed frame as the animation start, but compose
+                // rapid clicks from the previous target, never an interpolated pose.
+                if (continuing)
+                    camera->Copy(animation->cameraEnd());
+
                 const auto forward = camera->Direction();
+                // Level face views to the nearest quarter turn, preserving roll steps.
+                if (std::max({std::abs(forward.X()), std::abs(forward.Y()), std::abs(forward.Z())}) > 1. - 1.e-9)
+                    camera->SetUp(cubeTurnAxis(camera->Up(), forward));
+
                 const auto up = camera->Up();
                 auto direction = axis == Axis::Right ? forward.Crossed(up)
                                      : axis == Axis::Up ? up : forward;
                 const bool opposite = axis != Axis::Forward
                         && pointsAlongEdge(forward, axis == Axis::Up ? forward.Crossed(up) : up);
-                if (axis != Axis::Forward && !opposite) {
-                    direction.Rotate(gp_Ax1(camera->Center(), forward), angle);
+                if (axis != Axis::Forward && !opposite)
                     direction = cubeTurnAxis(direction, forward);
-                }
                 gp_Trsf turn;
                 turn.SetRotation(gp_Ax1(camera->Center(), direction), sign * (opposite ? M_PI : M_PI_2));
                 camera->Transform(turn);
