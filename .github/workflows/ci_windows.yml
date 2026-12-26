@@ -155,6 +155,29 @@ jobs:
         ./vexo-conv.exe --no-progress ../tests/inputs/cube.step -e ../build/check.stl
         if ($LASTEXITCODE -or !(Get-Item ../build/check.stl).Length) { throw 'STEP conversion failed' }
 
+    - name: Build Windows installer (7z self-extracting)
+      shell: pwsh
+      run: |
+        $installer = ./scripts/windows-installer/build.ps1 -Source Vexo-Windows-x64-Release -OutputDir installer
+        if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Windows installer was not produced' }
+        Write-Host "Installer: $installer ($((Get-Item -LiteralPath $installer).Length) bytes)"
+
+    - name: Verify Windows installer
+      shell: pwsh
+      run: |
+        $installer = Get-ChildItem -LiteralPath installer -Filter 'Vexo-Setup-*-x64.exe' -File | Select-Object -First 1
+        if (!$installer) { throw 'Windows installer was not found' }
+        ./scripts/windows-installer/test-installer.ps1 -Installer $installer.FullName
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+    - name: Upload Windows installer
+      uses: actions/upload-artifact@v4
+      with:
+        name: Vexo-Windows-x64-Installer
+        path: installer/Vexo-Setup-*-x64.exe
+        if-no-files-found: error
+        compression-level: 0
+
     - name: Upload Windows application
       uses: actions/upload-artifact@v4
       with:

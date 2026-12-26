@@ -36,6 +36,10 @@ jobs:
           windows=Vexo-Windows-x64-Release
           test -s "$windows/vexo.exe"
           python3 -m zipfile -c "assets/$windows.zip" "$windows"
+          installer=$(find Vexo-Windows-x64-Installer -maxdepth 1 -name 'Vexo-Setup-*-x64.exe' -type f)
+          test -n "$installer"
+          test -s "$installer"
+          cp "$installer" assets/
           mac=Vexo-macos-arm64-Release
           cp "$mac/$mac.zip" assets/
           for arch in x64 arm64; do

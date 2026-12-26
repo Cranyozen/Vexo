@@ -28,4 +28,6 @@ Desktop.ini
 .DS_Store
 !/scripts/windows-local/build-ui.cmd
 !/scripts/windows-local/build-compact.ps1
+!/scripts/windows-installer/build.ps1
+!/scripts/windows-installer/build-setup.ps1
 /archive/
