@@ -21,8 +21,8 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 ### 获取程序
 
 - 发行包由 GitHub Actions 自动构建。推送 `v*` 标签后，构建产物将发布至 [Releases](https://github.com/Cranyozen/Vexo/releases)；日常构建产物可在 [Actions](https://github.com/Cranyozen/Vexo/actions) 页面下载。
-- **Windows**：解压完整目录后运行 `vexo.exe`。须保留 `runtime/`、DLL、Qt 插件及 `LICENSE`，不可仅复制可执行文件。
-- **Linux**：Ubuntu 26.04 的 `.deb` 包使用 `sudo apt install ./Vexo-...deb` 安装；AppImage 需先执行 `chmod +x`。若系统未安装 FUSE，可在命令前添加 `--appimage-extract-and-run`。
+- **Windows**：解压完整目录后运行 `vexo.exe`。须保留随包提供的运行库、Qt 插件及许可文件（本地 `dist/` 中为 `LICENSE`，CI 包中为 `LICENSE.txt`），不可仅复制可执行文件；本地 `dist/` 布局中运行库位于 `runtime/`。
+- **Linux**：Ubuntu 26.04 的 `.deb` 包使用 `sudo apt install ./Vexo-...deb` 安装；AppImage 需先执行 `chmod +x`。若系统未安装 FUSE，可将 `--appimage-extract-and-run` 作为首个选项。AppImage 通过 `--convert` 调用命令行转换器。
 - **macOS**：解压后得到 `vexo.app`。当前采用 ad hoc 签名，尚未经过 Apple 公证。
 - 命令行转换器 `vexo-conv` 随 CI 包提供；本地 `build.ps1` 仅构建图形界面，不构建该转换器。
 
@@ -32,7 +32,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 - 首页展示最近文件。按 **Ctrl+F** 可按文件名或路径筛选，仅有一个匹配项时按回车即可打开；使用 **Ctrl+滚轮**或 **− / +** 调整缩略图大小，点击百分比可恢复默认大小。
 - 模型在标签页中打开。点击标签可切换，点击 **×** 或按鼠标中键可关闭。
 - 默认鼠标操作：左键拖动旋转，右键拖动平移，滚轮缩放，**Ctrl+左键**框选缩放。
-- 视图立方体：点击面、棱或角可切换视角；对齐后再次点击立方体中心可翻转 180°；点击棱上的箭头可沿该棱翻转。等轴视角下箭头隐藏。
+- 视图立方体：点击面、棱或角可切换视角；对齐后再次点击当前居中的面、棱或角可翻转 180°。点击上下左右箭头绕对应轴旋转 90°，对齐到棱方向时再点会翻转 180° 到对棱；逆时针/顺时针箭头绕视线轴旋转 90°。等轴视角下上下左右箭头隐藏。
 - **Alt+0** 展开或收起左侧栏。
 - “显示”菜单可切换正交/透视投影、显示模式及原点三轴等；“窗口”菜单可切换全屏；“工具”菜单可将当前视图保存为图片、检查 XDE（查看 CAD 文档的属性与结构）及打开选项。
 
@@ -46,7 +46,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 ### 测量
 
-点击尺子图标进入测量模式。自动模式下，先点击一个元素查看其属性；按住 **Shift** 点击第二个元素，可获取中心距、最小距离、最大距离（≈）及 XYZ 分量等结果。自动模式下点击第三个新元素将重新开始测量，也可点击“清除测量”重置。
+点击尺子图标进入测量模式。自动模式下，先点击一个元素查看其属性；按住 **Shift** 点击第二个元素，可获取中心距、最小距离、最大距离（≈）及 XYZ 分量等结果。不按 **Shift** 点击第三个元素时，选择会重置为仅该元素，从而重新开始测量；也可点击“清除测量”重置。
 
 也可手动选择测量类型：顶点位置、圆心、圆直径、最小距离、中心距、角度、长度、面积、包围盒。
 
@@ -68,7 +68,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 | 网格与打印 | STL `.stl`、OBJ `.obj`、PLY `.ply`、OFF `.off`、AMF `.amf`、3MF `.3mf` |
 | 三维场景 | glTF `.gltf` `.glb`、VRML `.wrl` `.vrml`、FBX `.fbx`、3DS `.3ds`、Collada `.dae`、X3D `.x3d`、DirectX `.x`、Blender `.blend` |
 
-- 首页使用 912 × 576 深色预览图。DXF 使用俯视图，其他格式默认使用等轴视图。返回首页后，程序将在后台重建旧版、损坏或源文件时间发生变化的缓存，并在生成成功后替换旧图。
+- 首页使用 912 × 576 深色预览图。DXF 使用俯视图，其他格式默认使用等轴视图。缩略图在文件成功打开后的下一次绘制中更新；旧版或损坏的缓存会在下次成功打开时替换，源文件修改时间变化后再次打开也会重建。仅返回首页不会触发重建。
 - glTF 与 OBJ 的外部资源须保持原有相对路径。实测带贴图的 GLB 样例在预览中采用中性材质回退，未还原原始纹理；仅修改外部资源不会触发缓存刷新。
 - 拓竹 3MF 的兼容导入仅用于几何预览，不还原切片、打印参数及耗材涂色。Blender 样例来自 2.48 版本，新版文件的兼容性取决于 Assimp。
 - 服装格式 `.zpac` 与 SOLIDWORKS `.sldprt` / `.sldasm` 属于特殊或实验性支持，详见下文。
@@ -79,13 +79,13 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 - **图形界面**：选中待导出的对象，点击“导出选中项”，然后选择格式与文件名。
 - **命令行**：`vexo-conv` 读取输入文件，并通过 `-e` 指定输出文件；`-e` 可重复使用，以一次导出多种格式。
-- 常见导出格式包括 STEP、IGES、BREP、STL、OBJ、glTF/GLB、VRML、AMF、PLY、OFF 及图片（PNG、JPEG 等）。实际可用格式取决于构建时启用的 OCCT、Assimp 及插件。
-- DXF、3MF、FBX、3DS、Collada、X3D、DirectX、Blender、ZPAC、SLDPRT/SLDASM 当前仅支持只读导入，不支持导出。
+- 可导出格式包括 STEP、IGES、BREP、STL、OBJ、glTF/GLB、VRML、PLY、OFF 及图片（PNG、JPEG 等）。实际可用格式取决于构建时启用的 OCCT、gmio 及相应读写器；AMF 导出仅在启用 gmio 时可用，标准 CI 包未启用该可选写入器。
+- DXF、3MF、FBX、3DS、Collada、X3D、DirectX、Blender、ZPAC、SLDPRT/SLDASM 当前仅支持只读导入，不支持导出；其中 ZPAC 还依赖 Qt 私有 ZIP 接口。
 - 导出并非“无损另存为”，材质、纹理、动画及装配结构等信息可能丢失或被简化。处理重要文件时，应保留源文件并检查导出结果。
 
 ## 命令行转换
 
-`vexo-conv` 适用于批量转换，运行时不打开图形界面。Windows 下可执行文件为 `vexo-conv.exe`，Linux/macOS 下为 `vexo-conv`。
+`vexo-conv` 适用于批量转换，运行时不打开图形界面。Windows 下可执行文件为 `vexo-conv.exe`；Ubuntu `.deb` 安装后为 `vexo-conv`；macOS 位于 `vexo.app/Contents/MacOS/vexo-conv`；AppImage 通过 `--convert` 调用。
 
 ```powershell
 # 将单个 STEP 文件转换为 STL
@@ -190,7 +190,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 - 请先从 RAR 中解压出 `.zpac`。文件及解压后的 PAC 大小上限均为 256 MiB。
 - 导入时将 Y 向上转换为 Z 向上。暂不支持四边形裁片、重新模拟，以及法线、粗糙度等额外贴图。
-- 将外部 `*_BaseColor.png` 或 `*_BaseColor.jpg` 与 ZPAC 置于同一目录。存在多张时，使用以模型文件名加下划线开头的首张。
+- 将外部 `*_BaseColor.png` 或 `*_BaseColor.jpg` 与 ZPAC 置于同一目录。存在多张时，仅采用以模型文件名加下划线开头的首张；没有匹配项时不加载贴图。
 - 默认读取裁片 `baTex` 与 `m3LtoUV`；UV 引导框无效时按 1000 × 1000 处理。
 
 <details>
@@ -202,7 +202,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 ### 拓竹 3MF
 
-拓竹 3MF 的兼容导入用于几何预览，不还原切片、打印参数及耗材涂色。跨文件 3MF 转换与 ZPAC 导入依赖 Qt 私有 ZIP 接口；配置阶段会检查头文件与链接符号，缺失时保留 Assimp 标准导入并输出警告。
+拓竹 3MF 的兼容导入用于几何预览，不还原切片、打印参数及耗材涂色。拓竹跨文件 3MF 兼容导入与 ZPAC 导入依赖 Qt 私有 ZIP 接口；配置阶段会检查头文件与链接符号，缺失时仅保留 Assimp 标准 3MF 导入并输出警告，ZPAC 不可用。
 
 ## 构建
 
@@ -241,7 +241,7 @@ Git 与 CMake 共用项目根目录。以下命令均从仓库根目录执行。
 
 | 环境 | 主要工具链 | 产物 |
 | --- | --- | --- |
-| Windows CI | MSVC x64、Qt 6.8.3、OpenCascade 7.9.0、Assimp 6.0.5 | `Vexo-Windows-x64-Release` ZIP，含 GUI、转换器及运行库 |
+| Windows CI | MSVC x64、Qt 6.8.3、OpenCascade 7.9.0、Assimp 6.0.5 | `Vexo-Windows-x64-Release` 目录（Actions 下载为 ZIP，Release 发布同名 ZIP），含 GUI、转换器及运行库 |
 | Ubuntu 26.04 CI | x64 与 ARM64、Qt 6、OpenCascade、Assimp | `.deb` 与 AppImage |
 | macOS CI | ARM64、Qt 6、OpenCascade 7.9.3、Assimp | `vexo.app` ZIP，ad hoc 签名，未公证 |
 
@@ -304,7 +304,7 @@ Windows 精简版默认启用 DataMin（`-CompactTables`），需要 Python 3.8 
 
 #### 增量升级包
 
-若已有上一版解压目录，可使用以下命令生成仅包含变更文件的升级包。
+若已有上一版解压目录，可使用以下命令生成仅包含变更文件的升级包；`vexo.exe` 始终包含，包内另有更新清单与解压脚本。
 
 ```powershell
 .\scripts\windows-local\new-compact-update.ps1 -Base .\out\Vexo-Windows-x64-Release
@@ -337,17 +337,17 @@ Windows 精简版默认启用 DataMin（`-CompactTables`），需要 Python 3.8 
 | `src/measure/` | 测量计算与标注 |
 | `src/io_occ/` | STEP、IGES、BREP、STL、glTF、OBJ、VRML 读写 |
 | `src/io_assimp/` | Assimp 支持的网格与场景格式：AMF、3DS、3MF、FBX、Collada、X3D、Blender、DirectX、ZPAC |
-| `src/io_dxf/`、`src/io_ply/`、`src/io_off/`、`src/io_gmio/`、`src/io_image/` | DXF、PLY、OFF、AMF、图片等专用读写 |
+| `src/io_dxf/`、`src/io_ply/`、`src/io_off/`、`src/io_gmio/`、`src/io_image/` | DXF、PLY、OFF、图片等专用读写，以及可选的 gmio AMF 导出 |
 | `src/io_sldprt/` | 实验性 SolidWorks 读取 |
 | `src/bambu/` | 拓竹 3MF 与 ZPAC 相关处理 |
 | `src/cli/` | 命令行转换器 `vexo-conv` |
 | `tests/` | 单元测试与样例模型 |
 | `scripts/` | 构建、格式回归及 SolidWorks 验证脚本 |
 | `.github/` | CI、发布流程与 CI 说明 |
-| `doc/` | 截图、性能记录与上游文档 |
+| `doc/` | 截图、性能记录与上游问题核查 |
 | `images/`、`i18n/`、`runtime_config/`、`studio.qss` | 图标、翻译、运行配置与主题 |
 | `deps/`、`build-ui/`、`dist/`、`checks/`、`archive/`、`out/` | 本地依赖、构建、打包、测试与归档目录，均被 Git 忽略 |
 
 ## 许可与上游
 
-本项目保留 [BSD 2-Clause 许可原文](LICENSE.txt)。Vexo 是 Fougue Mayo 的非官方二次开发版本；通用构建方法与上游项目说明见 [Mayo 原始 README](README.upstream.md)，第三方组件许可见 [3rdparty_licenses.md](doc/3rdparty_licenses.md)。
+本项目保留 [BSD 2-Clause 许可原文](LICENSE.txt)。Vexo 是 [Fougue Mayo](https://github.com/fougue/mayo) 的非官方二次开发版本；第三方组件许可文本见 [3rdparty_licenses.md](doc/3rdparty_licenses.md)。
