@@ -21,7 +21,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 ### 获取程序
 
 - 发行包由 GitHub Actions 自动构建。推送 `v*` 标签后，构建产物将发布至 [Releases](https://github.com/Cranyozen/Vexo/releases)；日常构建产物可在 [Actions](https://github.com/Cranyozen/Vexo/actions) 页面下载。
-- **Windows**：运行 `Vexo-Setup-<版本>-x64.exe` 并按向导安装，或解压 `Vexo-Windows-x64-Release.zip` 后直接运行 `vexo.exe`。解压包须保留 `runtime/`、DLL、Qt 插件及 `LICENSE`，不可仅复制可执行文件。
+- **Windows**：运行 `Vexo-<版本>-Windows-x64-Release-Installer.exe` 并按向导安装，或解压 `Vexo-<版本>-Windows-x64-Release.zip` 后直接运行 `vexo.exe`。解压包须保留 `runtime/`、DLL、Qt 插件及 `LICENSE`，不可仅复制可执行文件。
 - **Linux**：Ubuntu 26.04 的 `.deb` 包使用 `sudo apt install ./Vexo-...deb` 安装；AppImage 需先执行 `chmod +x`。若系统未安装 FUSE，可在命令前添加 `--appimage-extract-and-run`。
 - **macOS**：解压后得到 `vexo.app`。当前采用 ad hoc 签名，尚未经过 Apple 公证。
 - 命令行转换器 `vexo-conv` 随 CI 包提供；本地 `build.ps1` 仅构建图形界面，不构建该转换器。
@@ -241,15 +241,17 @@ Git 与 CMake 共用项目根目录。以下命令均从仓库根目录执行。
 
 | 环境 | 主要工具链 | 产物 |
 | --- | --- | --- |
-| Windows CI | MSVC x64、Qt 6.8.3、OpenCascade 7.9.0、Assimp 6.0.5 | `Vexo-Windows-x64-Release` ZIP（含 GUI、转换器及运行库）与 `Vexo-Setup-<版本>-x64.exe` 安装程序 |
+| Windows CI | MSVC x64、Qt 6.8.3、OpenCascade 7.9.0、Assimp 6.0.5 | 发布目录与 `-Release-Installer.exe` 安装程序 |
 | Ubuntu 26.04 CI | x64 与 ARM64、Qt 6、OpenCascade、Assimp | `.deb` 与 AppImage |
 | macOS CI | ARM64、Qt 6、OpenCascade 7.9.3、Assimp | `vexo.app` ZIP，ad hoc 签名，未公证 |
 
-推送 `v*` 标签时，[release.yml](.github/workflows/release.yml) 将在 Windows 与桌面构建通过后，将上述包发布至 GitHub Releases。日常分支构建仅上传 Actions 产物，不自动发版。
+Actions 上传的产物遵循 `Vexo-<版本>-<哈希>-<平台>[-Release][-others]`：`<版本>` 取自 `CMakeLists.txt`（如 `0.0.1`），`<哈希>` 为 7 位提交哈希，Release 构建带 `-Release`；安装程序、AppImage 等附加产物再追加 `-Installer`、`-AppImage` 等后缀（`<平台>` 为 `Windows-x64`、`ubuntu-26.04-x64`、`ubuntu-26.04-arm64`、`macos-arm64` 之一）。例如 `Vexo-0.0.1-642c4c4-Windows-x64-Release`、`Vexo-0.0.1-642c4c4-Windows-x64-Release-Installer`、`Vexo-0.0.1-642c4c4-ubuntu-26.04-x64-Release-AppImage`。
+
+推送 `v*` 标签时，[release.yml](.github/workflows/release.yml) 将在 Windows 与桌面构建通过后，将上述包发布至 GitHub Releases。Release 资产同样遵循版本与平台命名，但**不含哈希**且始终包含 `-Release`，例如 `Vexo-0.0.1-Windows-x64-Release.zip`、`Vexo-0.0.1-Windows-x64-Release-Installer.exe`、`Vexo-0.0.1-macos-arm64-Release.zip`、`Vexo-0.0.1-ubuntu-26.04-x64-Release.deb` 与 `Vexo-0.0.1-ubuntu-26.04-x64-Release.AppImage`。日常分支构建仅上传 Actions 产物，不自动发版。
 
 ### Windows 安装程序（7-Zip 自解压）
 
-Windows CI 产物 `Vexo-Windows-x64-Installer` 提供 7-Zip 自解压安装程序 `Vexo-Setup-<版本>-x64.exe`。它面向当前用户安装，不需要管理员权限：
+Windows CI 产物 `Vexo-<版本>-<哈希>-Windows-x64-Release-Installer` 提供 7-Zip 自解压安装程序 `Vexo-<版本>-<哈希>-Windows-x64-Release-Installer.exe`（发布资产为 `Vexo-<版本>-Windows-x64-Release-Installer.exe`）。它面向当前用户安装，不需要管理员权限：
 
 - 双击启动后，向导默认安装到 `%LOCALAPPDATA%\Programs\Vexo`，可修改位置；可创建桌面快捷方式、开始菜单快捷方式，并将 23 个常用扩展名注册到当前用户的“打开方式”列表。安装器不会自动更改系统默认应用；之后可在“选项 → 文件打开方式”或 Windows“默认应用”设置中调整。
 - 卸载可通过“Windows 设置 → 应用 → 已安装的应用”、开始菜单中的卸载快捷方式或安装目录中的 `uninstall.exe` 完成。卸载会移除本安装目录中的程序文件、快捷方式、文件关联与卸载条目，并保留目录中不属于 Vexo 的文件；勾选“同时删除个人设置、缓存和最近文件记录”时会一并清理这些数据。
@@ -261,7 +263,7 @@ Windows CI 产物 `Vexo-Windows-x64-Installer` 提供 7-Zip 自解压安装程�
 
 ```powershell
 # 静默安装到指定目录，不创建桌面快捷方式（英文日志）
-.\Vexo-Setup-0.0.1-x64.exe /S /LANG=en /D="$env:LOCALAPPDATA\Programs\Vexo" /NODESKTOP /NOLAUNCH
+.\Vexo-0.0.1-Windows-x64-Release-Installer.exe /S /LANG=en /D="$env:LOCALAPPDATA\Programs\Vexo" /NODESKTOP /NOLAUNCH
 
 # 静默卸载，并删除个人设置、缓存和最近文件记录
 & "$env:LOCALAPPDATA\Programs\Vexo\uninstall.exe" /S /PURGEDATA
@@ -289,7 +291,7 @@ Windows CI 产物 `Vexo-Windows-x64-Installer` 提供 7-Zip 自解压安装程�
 .\scripts\windows-installer\test-installer.ps1
 ```
 
-首次构建会下载固定版本的 7-Zip 精简解压器（`7zr.exe` 26.06，缓存于 `out/cache/` 并校验 SHA-256），由 `scripts/windows-installer/build-setup.ps1` 内嵌到安装向导中。实际程序文件经 7z 压缩后附加在安装程序末尾；点击“安装”时，`7zr` 直接将实际程序文件释放到所选安装目录并原子替换旧版本，启动向导本身不再有额外解压过程。产物位于 `out/installer/Vexo-Setup-<版本>-x64.exe`。可将已有发布目录通过 `-Source` 指向其他路径，或通过 `-SetupExe`、`-UninstallExe` 复用已编译组件。测试脚本会在临时目录中验证静默安装、文件关联、快捷方式、程序启动与格式转换、覆盖升级、静默卸载和清理；需要干净的当前用户 Vexo 注册状态。
+首次构建会下载固定版本的 7-Zip 精简解压器（`7zr.exe` 26.06，缓存于 `out/cache/` 并校验 SHA-256），由 `scripts/windows-installer/build-setup.ps1` 内嵌到安装向导中。实际程序文件经 7z 压缩后附加在安装程序末尾；点击“安装”时，`7zr` 直接将实际程序文件释放到所选安装目录并原子替换旧版本，启动向导本身不再有额外解压过程。产物位于 `out/installer/Vexo-<版本>-Windows-x64-Release-Installer.exe`（CI 上传时会再插入 7 位提交哈希）。可将已有发布目录通过 `-Source` 指向其他路径，或通过 `-SetupExe`、`-UninstallExe` 复用已编译组件。测试脚本会在临时目录中验证静默安装、文件关联、快捷方式、程序启动与格式转换、覆盖升级、静默卸载和清理；需要干净的当前用户 Vexo 注册状态。
 
 ## 精简发布包
 

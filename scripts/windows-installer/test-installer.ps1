@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 
 $root = Get-ProjectRoot
 if (!$Version) { $Version = Get-VexoVersion -Root $root }
-if (!$Installer) { $Installer = Join-Path $root "out/installer/Vexo-Setup-$Version-x64.exe" }
+if (!$Installer) { $Installer = Join-Path $root "out/installer/Vexo-$Version-Windows-x64-Release-Installer.exe" }
 if (!(Test-Path -LiteralPath $Installer -PathType Leaf)) { throw "Installer not found: $Installer" }
 $installerPath = (Resolve-Path -LiteralPath $Installer).Path
 

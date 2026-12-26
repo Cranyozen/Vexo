@@ -80,7 +80,7 @@ try {
     Pop-Location
 }
 
-$installer = Join-Path $OutputDir "Vexo-Setup-$Version-x64.exe"
+$installer = Join-Path $OutputDir "Vexo-$Version-Windows-x64-Release-Installer.exe"
 Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
 $output = [IO.File]::Open($installer, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
 try {

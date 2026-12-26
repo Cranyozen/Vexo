@@ -214,7 +214,7 @@ void ShowUsage()
 {
     const wchar_t* body = Loc(
         L"用法：\n"
-        L"  Vexo-Setup-x64.exe [选项]\n"
+        L"  Vexo-<version>-Windows-x64-Release-Installer.exe [选项]\n"
         L"  uninstall.exe [选项]\n\n"
         L"安装选项：\n"
         L"  /S, /silent              静默安装，不显示窗口\n"
@@ -232,10 +232,10 @@ void ShowUsage()
         L"  /LANG=<zh|en|fr>         指定界面语言\n"
         L"  /LOG=<文件>              将详细卸载日志写入指定文件\n\n"
         L"示例：\n"
-        L"  Vexo-Setup-x64.exe /S /D=\"C:\\Users\\me\\Apps\\Vexo\"\n"
+        L"  Vexo-<version>-Windows-x64-Release-Installer.exe /S /D=\"C:\\Users\\me\\Apps\\Vexo\"\n"
         L"  \"C:\\Users\\me\\AppData\\Local\\Programs\\Vexo\\uninstall.exe\" /S",
         L"Usage:\n"
-        L"  Vexo-Setup-x64.exe [options]\n"
+        L"  Vexo-<version>-Windows-x64-Release-Installer.exe [options]\n"
         L"  uninstall.exe [options]\n\n"
         L"Install options:\n"
         L"  /S, /silent              Silent install without windows\n"
@@ -253,10 +253,10 @@ void ShowUsage()
         L"  /LANG=<zh|en|fr>         Set the interface language\n"
         L"  /LOG=<file>              Append detailed uninstall logs to a file\n\n"
         L"Examples:\n"
-        L"  Vexo-Setup-x64.exe /S /D=\"C:\\Users\\me\\Apps\\Vexo\"\n"
+        L"  Vexo-<version>-Windows-x64-Release-Installer.exe /S /D=\"C:\\Users\\me\\Apps\\Vexo\"\n"
         L"  \"C:\\Users\\me\\AppData\\Local\\Programs\\Vexo\\uninstall.exe\" /S",
         L"Utilisation :\n"
-        L"  Vexo-Setup-x64.exe [options]\n"
+        L"  Vexo-<version>-Windows-x64-Release-Installer.exe [options]\n"
         L"  uninstall.exe [options]\n\n"
         L"Options d'installation :\n"
         L"  /S, /silent              Installation silencieuse sans fenêtre\n"
@@ -274,7 +274,7 @@ void ShowUsage()
         L"  /LANG=<zh|en|fr>         Choisir la langue de l'interface\n"
         L"  /LOG=<fichier>           Ajouter le journal détaillé de la désinstallation à un fichier\n\n"
         L"Exemples :\n"
-        L"  Vexo-Setup-x64.exe /S /D=\"C:\\Users\\me\\Apps\\Vexo\"\n"
+        L"  Vexo-<version>-Windows-x64-Release-Installer.exe /S /D=\"C:\\Users\\me\\Apps\\Vexo\"\n"
         L"  \"C:\\Users\\me\\AppData\\Local\\Programs\\Vexo\\uninstall.exe\" /S");
     const std::wstring title = std::wstring(Loc(L"Vexo 安装程序", L"Vexo Setup",
                                                  L"Programme d'installation de Vexo")) + L" " + kVersion;
