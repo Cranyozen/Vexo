@@ -33,7 +33,10 @@ template<> struct StringConv<const char*, QString> {
 
 // const char[N] -> QString
 template<size_t N> struct StringConv<char[N], QString> {
-    static auto to(const char(&str)[N]) { return QString::fromUtf8(str, N); }
+    static auto to(const char(&str)[N]) {
+        const size_t length = str[N - 1] == '\0' ? N - 1 : N;
+        return QString::fromUtf8(str, length);
+    }
 };
 
 // std::string -> QString

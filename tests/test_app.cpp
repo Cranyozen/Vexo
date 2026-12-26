@@ -132,6 +132,20 @@ void TestApp::DocumentFilesWatcher_test()
     QCOMPARE(signalCallCount, 0);
 }
 
+void TestApp::CharArrayConversion_test()
+{
+    const auto check = [](const auto& text, const QByteArray& expected) {
+        QCOMPARE(QtCoreUtils::QByteArray_fromRawData(text), expected);
+        QCOMPARE(to_QString(text), QString::fromUtf8(expected.constData(), expected.size()));
+    };
+    check("", QByteArray());
+    check("abc", QByteArray("abc"));
+    check("a\0b\0", QByteArray("a\0b\0", 4));
+    const char raw[] = { 'a', 'b' };
+    check(raw, QByteArray("ab"));
+    QCOMPARE(QtCoreUtils::QByteArray_fromRawData(std::string_view{"a\0", 2}), QByteArray("a\0", 2));
+}
+
 void TestApp::FilePathConv_test()
 {
     const char strTestPath[] = "../as1-oc-214 - 測試文件.stp";

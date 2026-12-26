@@ -19,6 +19,7 @@ class TestApp : public QObject {
 private slots:
     void DocumentFilesWatcher_test();
 
+    void CharArrayConversion_test();
     void FilePathConv_test();
 
     void QStringUtils_append_test();

@@ -39,14 +39,11 @@ public:
 
     static QByteArray toInstanceNameTemplate(NameFormat format)
     {
-        static const char templateInstance[] = "%instance";
-        static const char templateProduct[] = "%product";
         // UTF8 rightwards arrow : \xe2\x86\x92
-        static const char templateBoth[] = "%instance \xe2\x86\x92 %product";
         switch (format) {
-        case NameFormat::Instance: return QtCoreUtils::QByteArray_fromRawData(templateInstance);
-        case NameFormat::Product: return QtCoreUtils::QByteArray_fromRawData(templateProduct);
-        case NameFormat::Both: return QtCoreUtils::QByteArray_fromRawData(templateBoth);
+        case NameFormat::Instance: return QByteArrayLiteral("%instance");
+        case NameFormat::Product: return QByteArrayLiteral("%product");
+        case NameFormat::Both: return QByteArrayLiteral("%instance \xe2\x86\x92 %product");
         }
         return QByteArray();
     }

@@ -22,11 +22,12 @@ QByteArray QByteArray_fromRawData(const QByteArray& bytes);
 // Convenience function over QByteArray::fromRawData() taking a std::string_view object
 QByteArray QByteArray_fromRawData(std::string_view str);
 
-// Convenience function over QByteArray::fromRawData() taking a C array of characters
+// Convenience function over QByteArray::fromRawData() for text arrays. Use an explicit span for binary data.
 template<size_t N>
 QByteArray QByteArray_fromRawData(const char (&str)[N])
 {
-    return QByteArray_fromRawData(std::string_view{str, N});
+    const size_t length = str[N - 1] == '\0' ? N - 1 : N;
+    return QByteArray_fromRawData(std::string_view{str, length});
 }
 
 // Convenience function over QByteArray::fromRawData() taking a span of bytes
