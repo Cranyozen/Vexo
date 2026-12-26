@@ -8,6 +8,7 @@
 
 #include <QApplication>
 #include "model_file_icon.h"
+#include "theme.h"
 #include <QHeaderView>
 #include <QDesktopServices>
 #include <QUrl>
@@ -373,9 +374,18 @@ FileAssociations::FileAssociations(QWidget* parent) : QWidget(parent)
 #endif
     m_default = new QPushButton(localized("设为默认打开方式", "Set as default", "Définir par défaut"), this);
     m_default->setAutoDefault(false);
-    m_default->setStyleSheet("QPushButton {background:#11685f;color:white;padding:6px 14px;border-radius:5px;}"
-                             "QPushButton:hover {background:#147e72;} QPushButton:pressed {background:#095449;}"
-                             "QPushButton:disabled {background:#39424e;color:#aab1bc;}");
+    if (vexoTheme()->isDark()) {
+        m_default->setStyleSheet(
+            "QPushButton {background:#11685f;color:white;padding:6px 14px;border-radius:6px;border:1px solid transparent;}"
+            "QPushButton:hover {background:#147e72;} QPushButton:pressed {background:#095449;}"
+            "QPushButton:disabled {background:#39424e;color:#aab1bc;}");
+    }
+    else {
+        m_default->setStyleSheet(
+            "QPushButton {background:#0f766e;color:white;padding:6px 14px;border-radius:6px;border:1px solid transparent;}"
+            "QPushButton:hover {background:#0b8177;border-color:#0b8177;} QPushButton:pressed {background:#0a5d56;}"
+            "QPushButton:disabled {background:#e5ecf2;color:#9aa8b6;border-color:#dbe3ec;}");
+    }
     actions->addWidget(m_default);
     connect(m_default, &QPushButton::clicked, this, [this]{ apply(true); });
     updateStatus();
@@ -404,8 +414,9 @@ void FileAssociations::updateStatus()
         else
             status->setText(checked ? localized("已注册", "Registered", "Inscrit")
                                     : localized("未注册", "Not registered", "Non inscrit"));
-        status->setForeground(changed ? QBrush(QColor("#da9029")) : checked
-                              ? QBrush(QColor("#15a693")) : QBrush());
+        status->setForeground(changed
+                              ? QBrush(vexoTheme()->color(Theme::Color::Status_Warning))
+                              : checked ? QBrush(vexoTheme()->color(Theme::Color::Status_Success)) : QBrush());
 #endif
     }
     m_default->setEnabled(count > 0);

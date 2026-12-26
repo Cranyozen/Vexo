@@ -4,6 +4,10 @@
 ****************************************************************************/
 
 #include "io_image.h"
+#include "../base/bnd_utils.h"
+#include <Graphic3d_CView.hxx>
+#include <Graphic3d_LightSet.hxx>
+#include <OpenGl_GraphicDriver.hxx>
 
 #include "../base/application_item.h"
 #include "../base/caf_utils.h"
@@ -36,6 +40,8 @@
 
 #include <fmt/format.h>
 #include <gsl/util>
+#include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace Vexo {
@@ -70,6 +76,9 @@ public:
         ));
         this->backgroundGradientFill.setDescription(ImageWriterI18N::textIdTr(
             "Type of gradient fill for the image background"
+        ));
+        this->transparentBackground.setDescription(ImageWriterI18N::textIdTr(
+            "Render transparent RGBA output for PNG previews; background color settings are ignored"
         ));
         this->backgroundGradientFill.setDescriptions({
             { GradientFill::None, ImageWriterI18N::textIdTr("No gadient fill, single color background") },
@@ -123,6 +132,7 @@ public:
         this->backgroundColorStart.setValue(defaults.backgroundColorStart);
         this->backgroundColorEnd.setValue(defaults.backgroundColorEnd);
         this->backgroundGradientFill.setValue(defaults.backgroundGradientFill);
+        this->transparentBackground.setValue(defaults.transparentBackground);
         this->cameraOrientation.setValue(defaults.cameraOrientation);
         this->cameraProjection.setValue(defaults.cameraProjection);
         for (const auto& [driver, propDisplayMode] : this->mapDriverDisplayMode) {
@@ -136,6 +146,7 @@ public:
     PropertyOccColor backgroundColorStart{ this, ImageWriterI18N::textId("backgroundColorStart") };
     PropertyOccColor backgroundColorEnd{ this, ImageWriterI18N::textId("backgroundColorEnd") };
     PropertyEnum<GradientFill> backgroundGradientFill{ this, ImageWriterI18N::textId("backgroundGradientFill") };
+    PropertyBool transparentBackground{ this, ImageWriterI18N::textId("transparentBackground") };
     PropertyOccVec cameraOrientation{ this, ImageWriterI18N::textId("cameraOrientation") };
     PropertyEnum<CameraProjection> cameraProjection{ this, ImageWriterI18N::textId("cameraProjection") };
     std::map<GraphicsObjectDriverPtr, std::unique_ptr<PropertyEnumeration>> mapDriverDisplayMode;
@@ -170,6 +181,51 @@ Aspect_GradientFillMethod toOccGradientFill(ImageWriter::GradientFill fill)
     return Aspect_GFM_NONE;
 }
 
+// Two renders over solid black and white determine coverage at every pixel,
+// including antialiased edges and transparency:
+//   black = alpha * foreground
+//   white - black = (1 - alpha)
+// The recovered foreground is straight-alpha RGBA, ready for a transparent PNG.
+OccHandle<Image_AlienPixMap> recoverTransparentImage(
+        const Image_PixMap& onBlack, const Image_PixMap& onWhite
+    )
+{
+    if (onBlack.Width() != onWhite.Width() || onBlack.Height() != onWhite.Height())
+        return {};
+
+    auto result = makeOccHandle<Image_AlienPixMap>();
+    if (!result->InitTrash(Image_Format_RGBA, onBlack.Width(), onBlack.Height()))
+        return {};
+
+    constexpr float transparentCutoff = 1.5f / 255.f;
+    for (int y = 0; y < int(onBlack.Height()); ++y) {
+        for (int x = 0; x < int(onBlack.Width()); ++x) {
+            const Quantity_Color black = onBlack.PixelColor(x, y).GetRGB();
+            const Quantity_Color white = onWhite.PixelColor(x, y).GetRGB();
+            const float coverage =
+                    (white.Red() - black.Red())
+                    + (white.Green() - black.Green())
+                    + (white.Blue() - black.Blue());
+            float alpha = 1.f - coverage / 3.f;
+            if (alpha <= transparentCutoff) {
+                result->SetPixelColor(x, y, Quantity_ColorRGBA(0.f, 0.f, 0.f, 0.f));
+                continue;
+            }
+            alpha = std::min(alpha, 1.f);
+            if (alpha > 1.f - transparentCutoff)
+                alpha = 1.f;
+            const float inverse = 1.f / alpha;
+            result->SetPixelColor(x, y, Quantity_ColorRGBA(
+                std::clamp(float(black.Red()) * inverse, 0.f, 1.f),
+                std::clamp(float(black.Green()) * inverse, 0.f, 1.f),
+                std::clamp(float(black.Blue()) * inverse, 0.f, 1.f),
+                alpha
+            ));
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 ImageWriter::ImageWriter(GuiApplication* guiApp)
@@ -191,6 +247,88 @@ bool ImageWriter::transfer(gsl::span<const ApplicationItem> appItems, TaskProgre
     return true;
 }
 
+OccHandle<Image_AlienPixMap> ImageWriter::renderThumbnail(
+        V3d_View& view, const Bnd_Box& bounds, Format format, int width, int height)
+{
+    if (width <= 0 || height <= 0 || !BndUtils::hasFinitePart(bounds))
+        return {};
+
+    const auto driver = OccHandle<OpenGl_GraphicDriver>::DownCast(view.Viewer()->Driver());
+    if (!driver)
+        return {};
+    const bool opaque = driver->Options().buffersOpaqueAlpha;
+    const auto camera = view.Camera();
+    const auto lights = view.View()->Lights();
+    const auto gradient = view.GradientBackground();
+    const auto background = view.BackgroundColor();
+    const auto params = view.RenderingParams();
+    const bool immediate = view.SetImmediateUpdate(false);
+    auto restore = gsl::finally([&] {
+        driver->ChangeOptions().buffersOpaqueAlpha = opaque;
+        view.SetCamera(camera);
+        view.View()->SetLights(lights);
+        view.ChangeRenderingParams() = params;
+        Quantity_Color a, b;
+        gradient.Colors(a, b);
+        view.SetBackgroundColor(background);
+        view.SetBgGradientColors(a, b, gradient.BgGradientFillMethod(), false);
+        view.SetImmediateUpdate(immediate);
+    });
+
+    // Start with a clean camera so viewport pan, roll and zoom cannot leak in.
+    // The model bounds exclude the origin trihedron and other viewer helpers.
+    const bool sw = format == Format_SLDASM || format == Format_SLDPRT;
+    auto preview = makeOccHandle<Graphic3d_Camera>();
+    preview->SetProjectionType(Graphic3d_Camera::Projection_Orthographic);
+    view.SetCamera(preview);
+    if (format == Format_DXF) {
+        view.SetProj(0, 0, 1);
+        view.SetUp(0, 1, 0);
+    }
+    else if (sw) {
+        view.SetProj(1, 0.85, 1);
+        view.SetUp(0, 1, 0);
+    }
+    else {
+        view.SetProj(1, -1, 1);
+        view.SetUp(0, 0, 1);
+    }
+    preview->SetAspect(double(width) / height);
+    view.FitAll(BndUtils::finitePart(bounds), 0.16, false);
+
+    auto lighting = makeOccHandle<Graphic3d_LightSet>();
+    auto fill = makeOccHandle<V3d_AmbientLight>();
+    fill->SetIntensity(sw ? 0.95f : 0.65f);
+    lighting->Add(fill);
+    const gp_Dir direction = sw ? gp_Dir(-0.25, -1.0, -0.55) : gp_Dir(-0.35, 0.65, -1.0);
+    auto key = makeOccHandle<V3d_DirectionalLight>(direction);
+    key->SetIntensity(0.9f);
+    lighting->Add(key);
+    view.View()->SetLights(lighting);
+    view.SetShadingModel(sw ? Graphic3d_TOSM_FRAGMENT : Graphic3d_TOSM_FACET);
+    view.ChangeRenderingParams().IsAntialiasingEnabled = true;
+#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 6, 0)
+    if (sw)
+        view.ChangeRenderingParams().TransparencyMethod = Graphic3d_RTM_BLEND_OIT;
+#endif
+    // OCCT normally masks alpha writes for the window. Enable them only
+    // for this offscreen dump, so large assemblies need just one pass.
+    driver->ChangeOptions().buffersOpaqueAlpha = false;
+    view.SetBgGradientStyle(Aspect_GFM_NONE, false);
+    view.SetBackgroundColor(Quantity_NOC_BLACK);
+    V3d_ImageDumpOptions options;
+    options.Width = width;
+    options.Height = height;
+    options.BufferType = Graphic3d_BT_RGBA;
+#if OCC_VERSION_HEX >= 0x070900
+    options.TargetZLayerId = Graphic3d_ZLayerId_Default;
+#endif
+    auto pixels = makeOccHandle<Image_AlienPixMap>();
+    if (!view.ToPixMap(*pixels, options))
+        return {};
+    return pixels;
+}
+
 bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
 {
     if (GeomUtils::isNull(m_params.cameraOrientation))
@@ -207,28 +345,9 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
 
     // Create 3D view
     GraphicsScene gfxScene;
-    const bool swPreview = m_params.previewFormat == Format_SLDASM || m_params.previewFormat == Format_SLDPRT;
-    if (m_params.previewFormat != Format_Unknown) {
-        // A side light separates adjacent faces even on untextured mesh models.
-        gfxScene.v3dViewer()->SetLightOff();
-        auto fill = makeOccHandle<V3d_AmbientLight>();
-        fill->SetIntensity(swPreview ? 0.95f : 0.65f);
-        gfxScene.v3dViewer()->SetLightOn(fill);
-        const gp_Dir direction = swPreview ? gp_Dir(-0.25, -1.0, -0.55) : gp_Dir(-0.35, 0.65, -1.0);
-        auto key = makeOccHandle<V3d_DirectionalLight>(direction);
-        key->SetIntensity(0.9f);
-        gfxScene.v3dViewer()->SetLightOn(key);
-        if (m_params.previewFormat == Format_DXF)
-            m_params.cameraOrientation = gp_Vec(0, 0, 1);
-    }
+    const bool thumbnail = m_params.previewFormat != Format_Unknown;
+    Bnd_Box bounds;
     OccHandle<V3d_View> view = ImageWriter::createV3dView(&gfxScene, m_params);
-#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 6, 0)
-    if (swPreview)
-        view->ChangeRenderingParams().TransparencyMethod = Graphic3d_RTM_BLEND_OIT;
-#endif
-    if (m_params.previewFormat != Format_Unknown)
-        view->SetShadingModel(swPreview ? Graphic3d_TOSM_FRAGMENT : Graphic3d_TOSM_FACET);
-
     std::vector<std::pair<GraphicsObjectPtr, TDF_Label>> gltfObjects;
     auto fnMapGraphicsObject = [&](const TDF_Label& labelEntity) {
         auto driver = m_guiApp->findCompatibleGraphicsObjectDriver(labelEntity);
@@ -240,6 +359,8 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
             auto itDisplayMode = m_params.m_driverDisplayModes.find(driver);
             if (itDisplayMode != m_params.m_driverDisplayModes.cend())
                 driver->applyDisplayMode(gfxObject, itDisplayMode->second);
+            if (thumbnail)
+                bounds.Add(GraphicsUtils::AisObject_boundingBox(gfxObject));
         }
     };
 
@@ -275,9 +396,29 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
         progress->setValue(MathUtils::toPercent(itemProgress, 0, itemCount));
     }
 
-    view->Redraw();
-    GraphicsUtils::V3dView_fitAll(view);
-    OccHandle<Image_AlienPixMap> pixmap = ImageWriter::createImage(view);
+    if (!thumbnail) {
+        view->Redraw();
+        GraphicsUtils::V3dView_fitAll(view);
+    }
+    auto renderPreview = [&]() -> OccHandle<Image_AlienPixMap> {
+        if (thumbnail)
+            return renderThumbnail(*view, bounds, m_params.previewFormat, m_params.width, m_params.height);
+        if (!m_params.transparentBackground)
+            return ImageWriter::createImage(view);
+
+        view->SetBackgroundColor(Quantity_Color(0.0, 0.0, 0.0, Quantity_TOC_sRGB));
+        view->Redraw();
+        const auto onBlack = ImageWriter::createImage(view);
+        if (!onBlack)
+            return {};
+        view->SetBackgroundColor(Quantity_Color(1.0, 1.0, 1.0, Quantity_TOC_sRGB));
+        view->Redraw();
+        const auto onWhite = ImageWriter::createImage(view);
+        if (!onWhite)
+            return {};
+        return recoverTransparentImage(*onBlack, *onWhite);
+    };
+    OccHandle<Image_AlienPixMap> pixmap = renderPreview();
     if (!pixmap)
         return false;
 
@@ -302,7 +443,7 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
                 neutral->SetColor(Quantity_NOC_GRAY80);
                 gfxScene.addObject(neutral);
             }
-            auto retry = ImageWriter::createImage(view);
+            auto retry = renderPreview();
             if (retry)
                 pixmap = retry;
         }
@@ -328,6 +469,7 @@ void ImageWriter::applyProperties(const PropertyGroup* params)
         m_params.backgroundColorStart = ptr->backgroundColorStart;
         m_params.backgroundColorEnd = ptr->backgroundColorEnd;
         m_params.backgroundGradientFill = ptr->backgroundGradientFill;
+        m_params.transparentBackground = ptr->transparentBackground;
         m_params.cameraOrientation = ptr->cameraOrientation;
         m_params.cameraProjection = ptr->cameraProjection;
 
@@ -410,13 +552,6 @@ OccHandle<V3d_View> ImageWriter::createV3dView(GraphicsScene* gfxScene, const Pa
         view->SetProj(params.cameraOrientation.X(), params.cameraOrientation.Y(), params.cameraOrientation.Z());
     else
         view->SetProj(1, -1, 1);
-
-    // Use the SOLIDWORKS Y-up convention for default SW thumbnails.
-    if ((params.previewFormat == Format_SLDASM || params.previewFormat == Format_SLDPRT) &&
-            params.cameraOrientation.IsEqual(gp_Vec(1, -1, 1), 1e-9, 1e-9)) {
-        view->SetProj(1, 0.85, 1);
-        view->SetUp(0, 1, 0);
-    }
 
     // Create virtual window
     auto wnd = graphicsCreateVirtualWindow(view->Viewer()->Driver(), params.width, params.height);

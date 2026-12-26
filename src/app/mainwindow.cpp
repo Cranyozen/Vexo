@@ -156,10 +156,9 @@ void MainWindow::createMenus()
     auto fnAddAction = [=](QMenu* menu, std::string_view commandName) {
         auto action = m_cmdContainer.findCommandAction(commandName);
         const QString key = QString::fromLatin1(commandName.data(),int(commandName.size()));
-        QIcon icon(":/images/menu/" + key + ".svg");
-        if (action->isCheckable())
-            icon.addFile(":/images/menu/checked.svg",QSize(),QIcon::Normal,QIcon::On);
-        action->setIcon(icon);
+        action->setIcon(vexoTheme()->interfaceIcon(
+            ":/images/menu/" + key + ".svg", action->isCheckable()
+        ));
         menu->addAction(action);
     };
 

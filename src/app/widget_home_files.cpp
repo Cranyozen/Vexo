@@ -22,6 +22,8 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QHash>
+#include <QtGui/QPainterPath>
 #include <QtWidgets/QFileIconProvider>
 #include <QtWidgets/QVBoxLayout>
 #include <algorithm>
@@ -171,8 +173,24 @@ public:
                 pixmap = QtGuiUtils::toQPixmap(it->thumbnail.imageData);
 
             if (pixmap.isNull()) {
-                const QIcon icon = m_fileIconProvider.icon(QFileInfo(url));
-                pixmap = fnPixmap(icon, 64, 64);
+                // The model image is transparent; the delegate paints the
+                // card artwork behind it. Keep only a centered shell icon in
+                // this fallback layer, rendered at thumbnail resolution.
+                const QFileInfo info(url);
+                const QString key = info.suffix().toLower()
+                        + (info.isFile() ? QStringLiteral("|file") : QStringLiteral("|missing"));
+                pixmap = m_fallbackPixmaps.value(key);
+                if (pixmap.isNull()) {
+                    pixmap = QPixmap(Thumbnail::renderSize());
+                    pixmap.fill(Qt::transparent);
+                    QPainter painter(&pixmap);
+                    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+                    const QPixmap icon = m_fileIconProvider.icon(info).pixmap(256, 256);
+                    painter.drawPixmap((pixmap.width() - icon.width()) / 2,
+                                       (pixmap.height() - icon.height()) / 2, icon);
+                    painter.end();
+                    m_fallbackPixmaps.insert(key, pixmap);
+                }
             }
         }
 
@@ -281,6 +299,7 @@ private:
 
     QFileIconProvider m_fileIconProvider;
     RecentFiles m_cacheRecentFiles;
+    mutable QHash<QString, QPixmap> m_fallbackPixmaps;
     ListHelper::DefaultModelStorage<HomeFileItem>* m_storage = nullptr;
 };
 
@@ -314,7 +333,11 @@ public:
         : ListHelper::ItemDelegate(widget),
           m_widget(widget),
           m_zoom(zoom)
-    {}
+    {
+        m_previewBackground = QPixmap(vexoTheme()->isDark()
+                ? QStringLiteral(":/images/preview/background-dark.svg")
+                : QStringLiteral(":/images/preview/background-light.svg"));
+    }
 
 protected:
     void paint(QPainter* painter, const QStyleOptionViewItem& opt, const QModelIndex& index) const override
@@ -327,10 +350,16 @@ protected:
         painter->setClipRect(card,Qt::IntersectClip);
         const bool hot = opt.state & (QStyle::State_MouseOver | QStyle::State_HasFocus);
         const bool open = item->type == HomeFileItem::Type::Open;
-        painter->setPen(QPen(QColor(hot ? "#65dec7" : open ? "#43776f" : "#36414e"),
+        const auto themeColor = [](Theme::Color role) { return vexoTheme()->color(role); };
+        const QColor cardBorder = hot
+                ? themeColor(open ? Theme::Color::HomeCard_OpenHoverBorder : Theme::Color::HomeCard_HoverBorder)
+                : themeColor(open ? Theme::Color::HomeCard_OpenBorder : Theme::Color::HomeCard_Border);
+        const QColor cardBackground = open
+                ? themeColor(hot ? Theme::Color::HomeCard_OpenHoverBackground : Theme::Color::HomeCard_OpenBackground)
+                : themeColor(hot ? Theme::Color::HomeCard_HoverBackground : Theme::Color::HomeCard_Background);
+        painter->setPen(QPen(cardBorder,
                              hot ? 2 : 1, open && !hot ? Qt::DashLine : Qt::SolidLine));
-        painter->setBrush(QColor(open ? (hot ? "#21413f" : "#192e30")
-                                     : (hot ? "#293744" : "#202731")));
+        painter->setBrush(cardBackground);
         painter->drawRoundedRect(card.adjusted(1,1,-1,-1),10,10);
         const QFontMetrics fm(opt.font);
         const int line = fm.lineSpacing();
@@ -340,16 +369,17 @@ protected:
         if (open) {
             const QPoint center = card.center() - QPoint(0,line+6);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor("#27504d"));
+            painter->setBrush(themeColor(Theme::Color::HomeCard_OpenIconBackground));
             painter->drawEllipse(center,24,24);
-            painter->setPen(QPen(QColor("#7ce7d2"), 2, Qt::SolidLine, Qt::RoundCap));
+            painter->setPen(QPen(themeColor(Theme::Color::HomeCard_OpenIconForeground),
+                                2, Qt::SolidLine, Qt::RoundCap));
             painter->drawLine(center - QPoint(10,0), center + QPoint(10,0));
             painter->drawLine(center - QPoint(0,10), center + QPoint(0,10));
             QRect caption(preview.left(),center.y()+32,preview.width(),line+2);
             painter->setFont(title);
             painter->drawText(caption, Qt::AlignCenter, item->name);
             painter->setFont(opt.font);
-            painter->setPen(QColor("#a9c6c4"));
+            painter->setPen(themeColor(Theme::Color::HomeCard_OpenHint));
             const auto hint = localized("或拖入模型文件", "or drop files here", "ou déposez vos fichiers");
             painter->drawText(caption.translated(0,line+5), Qt::AlignCenter,
                               fm.elidedText(hint, Qt::ElideRight, preview.width()));
@@ -369,22 +399,31 @@ protected:
             }
             QRect dst(QPoint(), item->preview.size().scaled(preview.size(), Qt::KeepAspectRatio));
             dst.moveCenter(preview.center());
+            QPainterPath previewPath;
+            previewPath.addRoundedRect(dst, 8, 8);
+            painter->save();
+            painter->setClipPath(previewPath, Qt::IntersectClip);
+            painter->drawPixmap(dst, m_previewBackground);
             painter->drawPixmap(dst, item->preview);
+            painter->restore();
+            painter->setPen(QPen(themeColor(Theme::Color::HomeCard_Border), 1));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawPath(previewPath);
         }
         const int width = preview.width();
         const QPoint start(preview.left(),preview.bottom()+10+fm.ascent());
         painter->setFont(title);
-        painter->setPen(QColor("#edf2f8"));
+        painter->setPen(themeColor(Theme::Color::HomeCard_Title));
         painter->drawText(start,QFontMetrics(title).elidedText(item->name,Qt::ElideMiddle,width));
         painter->setFont(opt.font);
         int offset = 0;
         if (!item->format.isEmpty()) {
             const auto tag = fm.elidedText(item->format,Qt::ElideRight,width/3);
             offset = fm.horizontalAdvance(tag)+12;
-            painter->setPen(QColor("#79d8c7"));
+            painter->setPen(themeColor(Theme::Color::HomeCard_Accent));
             painter->drawText(start+QPoint(0,line+3),tag);
         }
-        painter->setPen(QColor("#a6b5c7"));
+        painter->setPen(themeColor(Theme::Color::HomeCard_Text));
         painter->drawText(start+QPoint(offset,line+3),
                           fm.elidedText(item->details,Qt::ElideRight,width-offset));
         painter->restore();
@@ -407,6 +446,7 @@ protected:
 private:
     WidgetHomeFiles* m_widget = nullptr;
     const QVariantAnimation& m_zoom;
+    QPixmap m_previewBackground;
 };
 
 } // namespace
@@ -497,7 +537,10 @@ WidgetHomeFiles::WidgetHomeFiles(QWidget* parent)
     m_hoverTip->setAttribute(Qt::WA_ShowWithoutActivating);
     m_hoverTip->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_hoverTip->setTextFormat(Qt::RichText);
-    m_hoverTip->setStyleSheet("QLabel { background:#101319; color:white; border:1px solid #404952; padding:6px; }");
+    m_hoverTip->setStyleSheet(QString("QLabel { background:%1; color:%2; border:1px solid %3; padding:7px; }")
+        .arg(vexoTheme()->color(Theme::Color::Tooltip_Background).name(),
+             vexoTheme()->color(Theme::Color::Tooltip_Text).name(),
+             vexoTheme()->color(Theme::Color::Tooltip_Border).name()));
     m_hoverTimer.setSingleShot(true);
     m_hoverTimer.setInterval(450);
     connect(&m_hoverTimer, &QTimer::timeout, this, &WidgetHomeFiles::showHover);

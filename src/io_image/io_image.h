@@ -76,6 +76,8 @@ public:
         GradientFill backgroundGradientFill = GradientFill::None;
         gp_Vec cameraOrientation = gp_Vec{1, -1, 1}; // X+ Y- Z+
         CameraProjection cameraProjection = CameraProjection::Orthographic;
+        // Renders over black and white, then recovers straight-alpha RGBA.
+        bool transparentBackground = false;
 
         std::optional<Enumeration::Value> displayMode(const GraphicsObjectDriverPtr& driver) const;
         void setDisplayMode(const GraphicsObjectDriverPtr& driver, Enumeration::Value enumValue);
@@ -89,6 +91,9 @@ public:
     const Parameters& constParameters() const { return m_params; }
 
     // Helper
+    // Render the existing presentations without creating another scene.
+    static OccHandle<Image_AlienPixMap> renderThumbnail(
+            V3d_View& view, const Bnd_Box& bounds, Format format, int width, int height);
     static OccHandle<Image_AlienPixMap> createImage(GuiDocument* guiDoc, const Parameters& params);
     static OccHandle<Image_AlienPixMap> createImage(OccHandle<V3d_View> view);
     static OccHandle<V3d_View> createV3dView(GraphicsScene* gfxScene, const Parameters& params);

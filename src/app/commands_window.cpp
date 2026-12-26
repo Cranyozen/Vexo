@@ -78,11 +78,11 @@ void CommandLeftSidebarWidgetToggle::updateAction()
 {
     if (m_panelWidget->isVisible()) {
         this->action()->setText(Command::tr("Hide Left Sidebar"));
-        this->action()->setIcon(QIcon(":/images/menu/hide-sidebar.svg"));
+        this->action()->setIcon(vexoTheme()->interfaceIcon(":/images/menu/hide-sidebar.svg"));
     }
     else {
         this->action()->setText(Command::tr("Show Left Sidebar"));
-        this->action()->setIcon(QIcon(":/images/menu/toggle-left-sidebar.svg"));
+        this->action()->setIcon(vexoTheme()->interfaceIcon(":/images/menu/toggle-left-sidebar.svg"));
     }
 
     this->action()->setToolTip(this->action()->text());

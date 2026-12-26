@@ -20,6 +20,16 @@ namespace Vexo {
 
 namespace {
 
+const Enumeration& themeEnumeration()
+{
+    static const Enumeration themes = {
+        { 0, AppModuleProperties::textId("dark") },
+        { 1, AppModuleProperties::textId("light") },
+        { 2, AppModuleProperties::textId("followSystem") }
+    };
+    return themes;
+}
+
 const Enumeration& cornerEnumeration()
 {
     static const Enumeration corners = {
@@ -42,6 +52,7 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
       groupId_import(settings->addGroup(textId("import"))),
       groupId_export(settings->addGroup(textId("export"))),
       language(this, textId("language"), &AppModule::languages()),
+      theme(this, textId("theme"), &themeEnumeration()),
       viewCubeCorner(this, textId("viewCubeCorner"), &cornerEnumeration()),
       m_settings(settings)
 {
@@ -62,6 +73,7 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
     // Application
     this->actionOnDocumentFileChange.mutableEnumeration().changeTrContext(AppModuleProperties::textIdContext());
     settings->addSetting(&this->language, groupId_application);
+    settings->addSetting(&this->theme, groupId_application);
     settings->addSetting(&this->recentFiles, groupId_application);
     settings->addSetting(&this->lastOpenDir, groupId_application);
     settings->addSetting(&this->lastSelectedFormatFilter, groupId_application);
@@ -108,6 +120,7 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
     });
     settings->addResetFunction(groupId_application, [this]{
         this->language.setValue(AppModule::languages().findValueByName("en"));
+        this->theme.setValue(themeEnumeration().findValueByName("dark"));
         this->recentFiles.setValue({});
         this->lastOpenDir.setValue({});
         this->lastSelectedFormatFilter.setValue({});
@@ -193,6 +206,9 @@ void AppModuleProperties::retranslate()
     this->unitSystemSchema.mutableEnumeration().changeTrContext(AppModuleProperties::textIdContext());
 
     // Application
+    this->theme.setDescription(
+        textIdTr("Choose the interface appearance. Changes take effect after restarting the application.")
+    );
     this->language.setDescription(
         textIdTr("Language used for the application. Change will take effect after application restart")
     );

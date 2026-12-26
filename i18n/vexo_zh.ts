@@ -22,6 +22,26 @@
 <context>
     <name>Vexo::AppModuleProperties</name>
     <message>
+        <source>theme</source>
+        <translation>外观主题</translation>
+    </message>
+    <message>
+        <source>dark</source>
+        <translation>深色</translation>
+    </message>
+    <message>
+        <source>light</source>
+        <translation>浅色</translation>
+    </message>
+    <message>
+        <source>followSystem</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <source>Choose the interface appearance. Changes take effect after restarting the application.</source>
+        <translation>选择界面外观。更改将在重启应用后生效。</translation>
+    </message>
+    <message>
         <location filename="../src/app/app_module_properties.cpp" line="43"/>
         <source>language</source>
         <translation>语言</translation>
@@ -1350,6 +1370,14 @@ Only applicable if option `{}` is on</source>
 <context>
     <name>Vexo::IO::ImageWriterI18N</name>
     <message>
+        <source>transparentBackground</source>
+        <translation>透明背景</translation>
+    </message>
+    <message>
+        <source>Render transparent RGBA output for PNG previews; background color settings are ignored</source>
+        <translation>为 PNG 预览输出透明 RGBA 图像；背景颜色设置将被忽略</translation>
+    </message>
+    <message>
         <location filename="../src/io_image/io_image.cpp" line="51"/>
         <source>Image width in pixels</source>
         <translation>图像宽度（像素）</translation>
@@ -2325,8 +2353,8 @@ It can be disabled in order to minimize the size of the resulting file.</source>
     <name>Vexo::Main</name>
     <message>
         <location filename="../src/app/main.cpp" line="99"/>
-        <source>Theme for the UI(classic|dark)</source>
-        <translation>界面主题（classic|dark）</translation>
+        <source>Theme for the UI (dark|light|classic|followSystem)</source>
+        <translation>界面主题（dark|light|classic|followSystem）</translation>
     </message>
     <message>
         <location filename="../src/app/main.cpp" line="100"/>

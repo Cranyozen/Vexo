@@ -1,4 +1,6 @@
-/* Studio dark palette */
+/* Shared Studio layout and default dark colors. */
+QFrame[frameShape="5"] { color: gray; margin-top: 2px; margin-bottom: 2px; }
+QAbstractItemView { show-decoration-selected: 1; }
 QWidget {
     font-family: "Microsoft YaHei UI";
     font-size: 9pt;
@@ -10,7 +12,7 @@ QMainWindow, QDialog, #centralWidget, #widget_MainHome, QMenuBar { background: #
 QToolTip { background: #10151c; color: white; border: 1px solid #465363; padding: 6px; }
 QMenuBar { padding: 3px 6px; spacing: 2px; border-bottom: 1px solid #303945; }
 QMenuBar::item { padding: 5px 10px; border-radius: 5px; }
-QMenu, QComboBox QAbstractItemView {
+QMenu {
     background: #222a35;
     border: 1px solid #404d5e;
     padding: 5px;
@@ -22,6 +24,23 @@ QMenuBar::item:pressed { background: #254b49; }
 QMenu::item:disabled, QWidget:disabled { color: #8693a4; }
 
 /* Forms and settings */
+QComboBox { combobox-popup: 0; }
+QComboBoxPrivateContainer { border: none; padding: 0; background: #222a35; }
+QComboBox QAbstractItemView {
+    background: #222a35;
+    border: 1px solid #404d5e;
+    padding: 0;
+    selection-background-color: #234944;
+    selection-color: #9bf1df;
+    outline: 0;
+}
+QComboBox QAbstractItemView::item {
+    background: #222a35;
+    padding: 4px 7px;
+    border: none;
+}
+QComboBox QAbstractItemView::item:selected,
+QComboBox QAbstractItemView::item:hover { background: #234944; color: #9bf1df; }
 QPushButton, QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
     background: #27303b;
     border: 1px solid #404d5d;

@@ -182,7 +182,7 @@ protected:
         const QRect frame = this->frameGeometry();
         const QRect surface(0, 0, frame.width(), frame.height());
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QColor("#414955"));
+        painter.setPen(vexoTheme()->color(Theme::Color::Panel_Border));
         painter.setBrush(m_owner->panelBackgroundColor());
         painter.drawRoundedRect(surface.adjusted(0,0,-1,-1),9,9);
     }
@@ -488,26 +488,28 @@ void WidgetGuiDocument::layoutWidgetPanels()
 
 static QIcon toolbarIcon(Theme::Icon icon)
 {
+    QString resource;
     switch (icon) {
-    case Theme::Icon::Expand: return QIcon(":/images/toolbar/Expand.svg");
-    case Theme::Icon::Grid: return QIcon(":/images/toolbar/Grid.svg");
-    case Theme::Icon::ClipPlane: return QIcon(":/images/toolbar/ClipPlane.svg");
-    case Theme::Icon::Multiple: return QIcon(":/images/toolbar/Multiple.svg");
-    case Theme::Icon::Measure: return QIcon(":/images/toolbar/Measure.svg");
-    case Theme::Icon::View3dIso: return QIcon(":/images/toolbar/View3dIso.svg");
-    case Theme::Icon::View3dFront: return QIcon(":/images/toolbar/View3dFront.svg");
-    case Theme::Icon::View3dBack: return QIcon(":/images/toolbar/View3dBack.svg");
-    case Theme::Icon::View3dLeft: return QIcon(":/images/toolbar/View3dLeft.svg");
-    case Theme::Icon::View3dRight: return QIcon(":/images/toolbar/View3dRight.svg");
-    case Theme::Icon::View3dTop: return QIcon(":/images/toolbar/View3dTop.svg");
-    case Theme::Icon::View3dBottom: return QIcon(":/images/toolbar/View3dBottom.svg");
-    case Theme::Icon::VisibilityMenu: return QIcon(":/images/toolbar/VisibilityMenu.svg");
-    case Theme::Icon::VisibilityShowAll: return QIcon(":/images/toolbar/VisibilityShowAll.svg");
-    case Theme::Icon::VisibilityShowSelection: return QIcon(":/images/toolbar/VisibilityShowSelection.svg");
-    case Theme::Icon::VisibilityHideSelection: return QIcon(":/images/toolbar/VisibilityHideSelection.svg");
-    case Theme::Icon::VisibilityShowSelectionOnly: return QIcon(":/images/toolbar/VisibilityShowSelectionOnly.svg");
+    case Theme::Icon::Expand: resource = "Expand"; break;
+    case Theme::Icon::Grid: resource = "Grid"; break;
+    case Theme::Icon::ClipPlane: resource = "ClipPlane"; break;
+    case Theme::Icon::Multiple: resource = "Multiple"; break;
+    case Theme::Icon::Measure: resource = "Measure"; break;
+    case Theme::Icon::View3dIso: resource = "View3dIso"; break;
+    case Theme::Icon::View3dFront: resource = "View3dFront"; break;
+    case Theme::Icon::View3dBack: resource = "View3dBack"; break;
+    case Theme::Icon::View3dLeft: resource = "View3dLeft"; break;
+    case Theme::Icon::View3dRight: resource = "View3dRight"; break;
+    case Theme::Icon::View3dTop: resource = "View3dTop"; break;
+    case Theme::Icon::View3dBottom: resource = "View3dBottom"; break;
+    case Theme::Icon::VisibilityMenu: resource = "VisibilityMenu"; break;
+    case Theme::Icon::VisibilityShowAll: resource = "VisibilityShowAll"; break;
+    case Theme::Icon::VisibilityShowSelection: resource = "VisibilityShowSelection"; break;
+    case Theme::Icon::VisibilityHideSelection: resource = "VisibilityHideSelection"; break;
+    case Theme::Icon::VisibilityShowSelectionOnly: resource = "VisibilityShowSelectionOnly"; break;
     default: return vexoTheme()->icon(icon);
     }
+    return vexoTheme()->interfaceIcon(":/images/toolbar/" + resource + ".svg");
 }
 
 ButtonFlat* WidgetGuiDocument::createViewBtn(QWidget* parent, Theme::Icon icon, const QString& tooltip) const
@@ -612,7 +614,7 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
         QIcon icon(hover);
         QPainter painter(&hover);
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(hover.rect(), QColor("#328aff"));
+        painter.fillRect(hover.rect(), vexoTheme()->color(Theme::Color::Viewport_HoverHighlight));
         painter.end();
         icon.addPixmap(hover, QIcon::Active);
         button->setIcon(icon);

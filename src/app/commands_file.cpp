@@ -29,14 +29,8 @@
 #include "recent_files.h"
 #include "widget_gui_document.h"
 #include "widget_occ_view.h"
-#include <QImage>
-#include <gsl/util>
-#include <Graphic3d_CView.hxx>
-#include <Graphic3d_LightSet.hxx>
-#include <V3d_AmbientLight.hxx>
-#include <V3d_DirectionalLight.hxx>
-#include <V3d_ImageDumpOptions.hxx>
-#include <Image_PixMap.hxx>
+#include "../io_image/io_image.h"
+#include "../gui/gui_document.h"
 #include "theme.h"
 
 #include <algorithm>
@@ -55,60 +49,6 @@ namespace Vexo {
 
 namespace {
 
-// Reuse the displayed presentations. Building a second AIS scene here can
-// block the event loop for minutes on large assemblies.
-bool renderThumbnail(V3d_View& view, bool top, Thumbnail* preview)
-{
-    const auto camera = view.Camera();
-    const auto lights = view.View()->Lights();
-    const auto gradient = view.GradientBackground();
-    const auto params = view.RenderingParams();
-    const bool immediate = view.SetImmediateUpdate(false);
-    auto restore = gsl::finally([&] {
-        view.SetCamera(camera);
-        view.View()->SetLights(lights);
-        view.ChangeRenderingParams() = params;
-        Quantity_Color a, b;
-        gradient.Colors(a, b);
-        view.SetBgGradientColors(a, b, gradient.BgGradientFillMethod(), false);
-        view.SetImmediateUpdate(immediate);
-    });
-
-    const QSize size = Thumbnail::renderSize();
-    auto copy = makeOccHandle<Graphic3d_Camera>(camera);
-    copy->SetProjectionType(Graphic3d_Camera::Projection_Orthographic);
-    copy->SetAspect(double(size.width()) / size.height());
-    view.SetCamera(copy);
-    view.SetProj(top ? 0 : 1, top ? 0 : -1, 1);
-    view.FitAll(0.16, false);
-
-    auto lighting = makeOccHandle<Graphic3d_LightSet>();
-    auto fill = makeOccHandle<V3d_AmbientLight>();
-    fill->SetIntensity(0.65f);
-    lighting->Add(fill);
-    auto key = makeOccHandle<V3d_DirectionalLight>(gp_Dir(-0.35, 0.65, -1.0));
-    key->SetIntensity(0.9f);
-    lighting->Add(key);
-    view.View()->SetLights(lighting);
-    view.SetShadingModel(Graphic3d_TOSM_FACET);
-    view.ChangeRenderingParams().IsAntialiasingEnabled = true;
-    const Quantity_Color bg(2./255, 3./255, 4./255, Quantity_TOC_RGB);
-    view.SetBgGradientColors(bg, bg, Aspect_GFM_VER, false);
-    V3d_ImageDumpOptions options;
-    options.Width = size.width();
-    options.Height = size.height();
-    options.BufferType = Graphic3d_BT_RGBA;
-#if OCC_VERSION_HEX >= 0x070900
-    options.TargetZLayerId = Graphic3d_ZLayerId_Default;
-#endif
-    Image_PixMap pixels;
-    pixels.SetTopDown(true);
-    if (!view.ToPixMap(pixels, options))
-        return false;
-    return preview->setImage(QImage(pixels.Data(), size.width(), size.height(),
-                                    int(pixels.SizeRowBytes()), QImage::Format_RGBA8888));
-}
-
 void updateRecentThumbnail(IAppContext* context, Document::Identifier id, qint64 stamp)
 {
     const auto doc = context->guiApp()->application()->findDocumentByIdentifier(id);
@@ -119,16 +59,22 @@ void updateRecentThumbnail(IAppContext* context, Document::Identifier id, qint64
         return;
 
     const auto guiDoc = context->guiApp()->findGuiDocument(doc);
+    if (!guiDoc)
+        return;
+    const auto bounds = guiDoc->graphicsBoundingBox();
+    const auto format = AppModule::get()->ioSystem()->probeFormat(recent->filepath);
     for (auto widget : context->widgetMain()->findChildren<WidgetGuiDocument*>()) {
         if (widget->guiDocument() != guiDoc)
             continue;
-        widget->view()->onNextPaint([path = recent->filepath, stamp](V3d_View& view) {
+        widget->view()->onNextPaint([path = recent->filepath, stamp, bounds, format](V3d_View& view) {
             if (RecentFile::timestampLastModified(path) != stamp)
                 return;
             Thumbnail preview;
             try {
-                const bool top = filepathTo<QString>(path).endsWith(".dxf", Qt::CaseInsensitive);
-                if (!renderThumbnail(view, top, &preview))
+                const QSize size = Thumbnail::renderSize();
+                const auto pixels = IO::ImageWriter::renderThumbnail(
+                        view, bounds, format, size.width(), size.height());
+                if (!pixels || !preview.setRendered(*pixels))
                     return;
             }
             catch (const Standard_Failure& error) {
@@ -621,14 +567,14 @@ void CommandRecentFiles::recreateEntries()
     for (const RecentFile& recentFile : recentFiles) {
         const QString strFilePath = filepathTo<QString>(recentFile.filepath);
         const QString strEntryRecentFile = Command::tr("%1 | %2").arg(++idFile).arg(strFilePath);
-        menu->addAction(QIcon(":/images/menu/document.svg"), strEntryRecentFile, this, [=]{
+        menu->addAction(vexoTheme()->interfaceIcon(":/images/menu/document.svg"), strEntryRecentFile, this, [=]{
             FileCommandTools::openDocument(this->context(), recentFile.filepath);
         });
     }
 
     if (!recentFiles.empty()) {
         menu->addSeparator();
-        menu->addAction(QIcon(":/images/menu/clear.svg"), Command::tr("Clear menu"), this, [=]{
+        menu->addAction(vexoTheme()->interfaceIcon(":/images/menu/clear.svg"), Command::tr("Clear menu"), this, [=]{
             menu->clear();
             appModule->properties()->recentFiles.setValue({});
         });

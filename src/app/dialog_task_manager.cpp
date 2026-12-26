@@ -10,6 +10,7 @@
 #include "../qtcommon/qstring_conv.h"
 #include "ui_dialog_task_manager.h"
 #include "app_module.h"
+#include "qtgui_utils.h"
 #include "qstring_utils.h"
 #include "theme.h"
 #include "widget_occ_view.h"
@@ -43,8 +44,12 @@ private:
                  Standard_Integer) override
     {
         auto group = prs->NewGroup();
+        const Quantity_Color lineColor = vexoTheme()
+                ? QtGuiUtils::toPreferredColorSpace(
+                      vexoTheme()->color(Theme::Color::Viewport_HoverHighlight))
+                : Quantity_Color(0.30, 0.62, 0.85, Quantity_TOC_RGB);
         group->SetGroupPrimitivesAspect(new Graphic3d_AspectLine3d(
-            Quantity_Color(0.30, 0.62, 0.85, Quantity_TOC_RGB), Aspect_TOL_SOLID, 1.));
+            lineColor, Aspect_TOL_SOLID, 1.2));
         group->AddPrimitiveArray(m_segments);
     }
     void ComputeSelection(const Handle(SelectMgr_Selection)&, Standard_Integer) override {}
@@ -194,6 +199,13 @@ void DialogTaskManager::showStepPreview(TaskId id, const std::vector<QVector3D>&
     try {
         auto scene = std::make_shared<GraphicsScene>();
         auto view = scene->createV3dView();
+        if (vexoTheme()) {
+            const Quantity_Color start = QtGuiUtils::toPreferredColorSpace(
+                vexoTheme()->color(Theme::Color::View3d_BackgroundGradientStart));
+            const Quantity_Color end = QtGuiUtils::toPreferredColorSpace(
+                vexoTheme()->color(Theme::Color::View3d_BackgroundGradientEnd));
+            view->SetBgGradientColors(start, end, Aspect_GFM_VER, false);
+        }
         auto bridge = IWidgetOccView::create(view, task);
         auto widget = bridge->widget();
         auto controller = new WidgetOccViewController(bridge);

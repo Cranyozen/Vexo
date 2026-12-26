@@ -32,6 +32,7 @@
 #include "mainwindow.h"
 #include "qtgui_utils.h"
 #include "qtopengl_utils.h"
+#include "recent_thumbnail_refresher.h"
 #include "theme.h"
 #include "widget_model_tree.h"
 #include "widget_model_tree_builder_mesh.h"
@@ -93,6 +94,22 @@ struct CommandLineArguments {
     bool showSystemInformation = false;
 };
 
+QString systemThemeKey()
+{
+#ifdef Q_OS_WIN
+    // AppsUseLightTheme is 0 for dark and 1 for light.
+    const QSettings personalization(
+        QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+        QSettings::NativeFormat
+    );
+    return personalization.value("AppsUseLightTheme", 1).toInt() != 0 ? "light" : "dark";
+#else
+    const QPalette palette = QApplication::palette();
+    return palette.window().color().lightness() < palette.windowText().color().lightness()
+            ? "dark" : "light";
+#endif
+}
+
 } // namespace
 
 // Parses command line and process Qt builtin options(basically --version and --help)
@@ -110,7 +127,7 @@ static CommandLineArguments processCommandLine()
 
     const QCommandLineOption cmdOptionTheme(
         QStringList{ "t", "theme" },
-        Main::tr("Theme for the UI(classic|dark)"),
+        Main::tr("Theme for the UI (dark|light|classic|followSystem)"),
         Main::tr("name")
     );
     cmdParser.addOption(cmdOptionTheme);
@@ -159,7 +176,6 @@ static CommandLineArguments processCommandLine()
         qputenv("VEXO_STEP_NO_LAYERS", "1");
 
     // Retrieve arguments
-    args.themeName = "dark";
     if (cmdParser.isSet(cmdOptionTheme))
         args.themeName = cmdParser.value(cmdOptionTheme);
 
@@ -420,16 +436,37 @@ static int runApp(QCoreApplication* qtApp)
     WidgetModelTree::addPrototypeBuilder(std::make_unique<WidgetModelTreeBuilder_Mesh>());
     WidgetModelTree::addPrototypeBuilder(std::make_unique<WidgetModelTreeBuilder_Xde>());
 
-    // Create theme
-    #ifdef Q_OS_WIN
-    // Each Qt dialog has a separate native title bar, including import errors.
-    class DarkCaptionFilter final : public QObject {
-        bool eventFilter(QObject* object, QEvent* event) override {
+    // The command line overrides the persisted setting without changing it.
+    QString themeName = args.themeName;
+    if (themeName.isEmpty()) {
+        auto settings = appModule->settings();
+        auto& theme = appModule->properties()->theme;
+        if (args.filepathSettings.empty()) {
+            settings->loadProperty(&theme);
+        }
+        else {
+            QSettingsStorage file(filepathTo<QString>(args.filepathSettings), QSettings::IniFormat);
+            settings->loadPropertyFrom(file, settings->findProperty(&theme));
+        }
+        const auto name = theme.valueName();
+        themeName = QString::fromUtf8(name.data(), int(name.size()));
+    }
+    if (themeName == "followSystem" || themeName == "system")
+        themeName = systemThemeKey();
+
+#ifdef Q_OS_WIN
+    // Each Qt dialog has its own native title bar, including import errors.
+    class CaptionFilter final : public QObject {
+    public:
+        explicit CaptionFilter(bool dark) : m_dark(dark) {}
+
+        bool eventFilter(QObject* object, QEvent* event) override
+        {
             if (event->type() == QEvent::Show) {
                 auto window = qobject_cast<QWidget*>(object);
                 if (window && window->isWindow() &&
                     (window->windowType() == Qt::Window || qobject_cast<QDialog*>(window))) {
-                    const BOOL dark = TRUE;
+                    const BOOL dark = m_dark ? TRUE : FALSE;
                     constexpr DWORD immersiveDarkMode = 20;
                     DwmSetWindowAttribute(reinterpret_cast<HWND>(window->winId()),
                                           immersiveDarkMode, &dark, sizeof(dark));
@@ -437,13 +474,18 @@ static int runApp(QCoreApplication* qtApp)
             }
             return false;
         }
-    } captionFilter;
-    if (args.themeName == "dark")
+
+    private:
+        bool m_dark = false;
+    };
+    const bool isStudioTheme = themeName == "dark" || themeName == "light";
+    CaptionFilter captionFilter(themeName == "dark");
+    if (isStudioTheme)
         qtApp->installEventFilter(&captionFilter);
-    #endif
-    globalTheme.reset(createTheme(args.themeName));
+#endif
+    globalTheme.reset(createTheme(themeName));
     if (!globalTheme)
-        fnCriticalExit(Main::tr("Failed to load theme '%1'").arg(args.themeName));
+        fnCriticalExit(Main::tr("Failed to load theme '%1'").arg(themeName));
 
     vexoTheme()->setup();
     const QColor bkgGradientStart = vexoTheme()->color(Theme::Color::View3d_BackgroundGradientStart);
@@ -475,12 +517,14 @@ static int runApp(QCoreApplication* qtApp)
     finder.window = &mainWindow;
     finder.flush();
 #endif
-    if (!args.listFilepathToOpen.empty()) {
-        QTimer::singleShot(0, qtApp, [&]{ mainWindow.openDocumentsFromList(args.listFilepathToOpen); });
-    }
-
     appModule->settings()->resetAll();
     fnLoadAppSettings(appModule->settings());
+    RecentThumbnailRefresher recentThumbnailRefresher;
+    QTimer::singleShot(0, &recentThumbnailRefresher, [&] {
+        if (!args.listFilepathToOpen.empty())
+            mainWindow.openDocumentsFromList(args.listFilepathToOpen);
+        recentThumbnailRefresher.start();
+    });
     try {
         const int code = qtApp->exec();
         appModule->settings()->save();

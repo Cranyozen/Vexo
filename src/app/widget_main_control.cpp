@@ -445,7 +445,7 @@ void WidgetMainControl::onLeftContentsPageChanged(int pageId)
         auto btnSettings = new QToolButton(placeHolder);
         btnSettings->setAutoRaise(true);
         btnSettings->setFixedSize(btnSideLen, btnSideLen);
-        btnSettings->setIcon(QIcon(":/images/menu/edit-options.svg"));
+        btnSettings->setIcon(vexoTheme()->interfaceIcon(":/images/menu/edit-options.svg"));
         btnSettings->setIconSize(BarIcons::size);
         btnSettings->setToolTip(tr("Options"));
         placeHolder->layout()->addWidget(btnSettings);
@@ -611,7 +611,7 @@ void WidgetMainControl::onGuiDocumentAdded(GuiDocument* guiDoc)
     m_tabs->setTabToolTip(index,filepathTo<QString>(doc->filePath()));
     auto close = new QToolButton(m_tabs);
     close->setObjectName("tabClose");
-    close->setIcon(QIcon(":/images/menu/close-doc.svg"));
+    close->setIcon(vexoTheme()->interfaceIcon(":/images/menu/close-doc.svg"));
     close->setIconSize(BarIcons::size);
     close->setFixedSize(20,20);
     close->setCursor(Qt::PointingHandCursor);

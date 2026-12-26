@@ -892,8 +892,12 @@ if(Vexo_BuildTests)
         ${PROJECT_SOURCE_DIR}/src/app/qstring_utils.cpp
         ${PROJECT_SOURCE_DIR}/src/app/qtgui_utils.cpp
         ${PROJECT_SOURCE_DIR}/src/app/recent_files.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/recent_thumbnail_refresher.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/theme.cpp
+        ${PROJECT_SOURCE_DIR}/images/vexo.qrc
         # src/qtcommon
         ${PROJECT_SOURCE_DIR}/src/qtcommon/qtcore_utils.cpp
+        ${PROJECT_SOURCE_DIR}/src/qtbackend/qsettings_storage.cpp
     )
 
     target_compile_definitions(test-vexo PRIVATE ${Vexo_CompileDefinitions})
@@ -904,6 +908,7 @@ if(Vexo_BuildTests)
         VexoIOLib
         Qt${QT_VERSION_MAJOR}::Core
         Qt${QT_VERSION_MAJOR}::Gui
+        Qt${QT_VERSION_MAJOR}::Widgets
         Qt${QT_VERSION_MAJOR}::Test
     )
 
@@ -911,6 +916,7 @@ if(Vexo_BuildTests)
         test-vexo PROPERTIES
             WIN32_EXECUTABLE FALSE
             AUTOMOC ON
+            AUTORCC ON
     )
 
     file(GLOB VexoTests_InputFiles ${PROJECT_SOURCE_DIR}/tests/inputs/*.*)

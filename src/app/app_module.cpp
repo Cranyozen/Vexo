@@ -219,8 +219,14 @@ bool AppModule::fromVariant(Property* prop, const Settings::Variant& variant) co
         AppModule::readRecentFiles(stream, &recentFiles);
         // Validate cached previews when restoring settings, keeping serialization lossless.
         for (auto& file : recentFiles) {
-            if (!file.thumbnail.isCurrent())
-                file.thumbnailTimestamp = -1; // Keep the old image until a replacement succeeds.
+            if (!file.thumbnail.isCurrent()) {
+                // Older builds baked a solid background into the preview.
+                // Drop it so the new background artwork is never hidden by an
+                // opaque legacy tile; the file-type fallback fills the gap
+                // until the transparent replacement is ready.
+                file.thumbnail.imageData.clear();
+                file.thumbnailTimestamp = -1;
+            }
         }
         ptr<PropertyRecentFiles>(prop)->setValue(recentFiles);
         return stream.status() == QDataStream::Ok;

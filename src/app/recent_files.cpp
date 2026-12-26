@@ -7,13 +7,17 @@
 
 #include <QImage>
 #include <QBuffer>
+#include <Image_PixMap.hxx>
+#include <cstring>
 #include <fmt/format.h>
 #include <QtCore/QtDebug>
 
 namespace Vexo {
 
-// Bump this when changing the camera, background or display mode.
-static const auto renderVersion = QStringLiteral("vexo-7");
+// Bump this when changing the camera, lighting, display mode or alpha format.
+// The background is drawn by the home page, so a transparent thumbnail works
+// in every appearance without re-rendering.
+static const auto transparentRenderVersion = QStringLiteral("vexo-10-transparent");
 static const auto versionKey = QStringLiteral("VexoPreview");
 
 static bool hasContent(const QImage& img)
@@ -38,7 +42,34 @@ bool Thumbnail::isCurrent() const
 {
     if (imageData.isEmpty()) return false;
     const QImage img = QImage::fromData(imageData, "PNG");
-    return img.text(versionKey) == renderVersion && hasContent(img.convertToFormat(QImage::Format_ARGB32));
+    return img.text(versionKey) == renderVersion() && hasContent(img.convertToFormat(QImage::Format_ARGB32));
+}
+
+QString Thumbnail::renderVersion()
+{
+    return transparentRenderVersion;
+}
+
+bool Thumbnail::setRendered(const Image_PixMap& pixels)
+{
+    const QSize size = renderSize();
+    if (pixels.Width() != size_t(size.width()) || pixels.Height() != size_t(size.height()))
+        return false;
+
+    // OCCT uses native channel order and can store scanlines bottom-up.
+    QImage image(size, QImage::Format_RGBA8888);
+    if (image.isNull())
+        return false;
+    if (pixels.Format() == Image_Format_RGBA || pixels.Format() == Image_Format_BGRA) {
+        for (int y = 0; y < size.height(); ++y)
+            std::memcpy(image.scanLine(y), pixels.Row(y), size.width() * 4);
+        if (pixels.Format() == Image_Format_BGRA)
+            image = image.rgbSwapped();
+    }
+    else {
+        return false;
+    }
+    return this->setImage(image);
 }
 
 bool Thumbnail::loadRendered(const QString& filename)
@@ -50,7 +81,7 @@ bool Thumbnail::setImage(const QImage& image)
 {
     QImage img = image.convertToFormat(QImage::Format_ARGB32);
     if (!hasContent(img)) return false;
-    img.setText(versionKey, renderVersion);
+    img.setText(versionKey, renderVersion());
     QBuffer buffer(&imageData);
     return buffer.open(QIODevice::WriteOnly | QIODevice::Truncate) && img.save(&buffer, "PNG");
 }

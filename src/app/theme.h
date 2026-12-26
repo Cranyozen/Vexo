@@ -8,6 +8,7 @@
 #include <QtGui/QColor>
 #include <QtGui/QIcon>
 #include <QtGui/QPixmap>
+#include <QtCore/QString>
 class QComboBox;
 
 namespace Vexo {
@@ -32,7 +33,31 @@ public:
         MessageIndicator_InfoBackground,
         MessageIndicator_InfoText,
         MessageIndicator_ErrorBackground,
-        MessageIndicator_ErrorText
+        MessageIndicator_ErrorText,
+        // Semantic colors used by custom-painted widgets
+        Tooltip_Background,
+        Tooltip_Text,
+        Tooltip_Border,
+        Panel_Border,
+        Viewport_HoverHighlight,
+        Status_Success,
+        Status_Warning,
+        InterfaceIcon_Primary,
+        InterfaceIcon_Accent,
+        HomeCard_Background,
+        HomeCard_HoverBackground,
+        HomeCard_OpenBackground,
+        HomeCard_OpenHoverBackground,
+        HomeCard_Border,
+        HomeCard_HoverBorder,
+        HomeCard_OpenBorder,
+        HomeCard_OpenHoverBorder,
+        HomeCard_Title,
+        HomeCard_Text,
+        HomeCard_Accent,
+        HomeCard_OpenHint,
+        HomeCard_OpenIconBackground,
+        HomeCard_OpenIconForeground
     };
 
     enum class Icon {
@@ -67,7 +92,12 @@ public:
 
     virtual ~Theme() = default;
 
+    virtual bool isDark() const = 0;
     virtual const QIcon& icon(Icon icn) const = 0;
+    // Returns a resource icon adapted to the active appearance. Monochrome
+    // menu/toolbar artwork is tinted for light surfaces; dark themes keep the
+    // authored light-stroke resources.
+    QIcon interfaceIcon(const QString& resourcePath, bool checkable = false) const;
     virtual QColor color(Color role) const = 0;
 
     virtual void setup() = 0;

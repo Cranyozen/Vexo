@@ -14,6 +14,7 @@
 #include <vector>
 
 class QImage;
+class Image_PixMap;
 
 namespace Vexo {
 
@@ -23,7 +24,10 @@ struct Thumbnail {
     QByteArray imageData; // PNG
     int64_t imageCacheKey = -1;
     static QSize renderSize() { return { 912, 576 }; }
+    // Version tag for the transparent RGBA thumbnail format.
+    static QString renderVersion();
     bool isCurrent() const;
+    bool setRendered(const Image_PixMap& pixels);
     bool setImage(const QImage& image);
     bool loadRendered(const QString& filename);
 };

@@ -4,6 +4,9 @@
 ****************************************************************************/
 
 #include "../app/app_module.h"
+#ifdef VEXO_EMBEDDED_RENDERER
+#include "../app/recent_thumbnail_refresher.h"
+#endif
 #include "../app/library_info.h"
 #include "../base/application.h"
 #include "../base/io_system.h"
@@ -259,6 +262,9 @@ static CommandLineArguments processCommandLine()
     #ifdef VEXO_EMBEDDED_RENDERER
     const auto input = QCoreApplication::arguments();
     if (input.size() != 5 || !input.at(4).endsWith(".png", Qt::CaseInsensitive))
+        std::exit(EXIT_FAILURE);
+    // The source may have been replaced since the refresh was queued.
+    if (!RecentThumbnailRefresher::canRenderInBackground(QFileInfo(input.at(3)).size()))
         std::exit(EXIT_FAILURE);
     cmdParser.process(QStringList{input.front(), "--no-progress", "-u", input.at(2),
                                   "-e", input.at(4), "--", input.at(3)});

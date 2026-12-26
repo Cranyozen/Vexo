@@ -216,6 +216,26 @@
 <context>
     <name>Vexo::AppModuleProperties</name>
     <message>
+        <source>theme</source>
+        <translation>Theme</translation>
+    </message>
+    <message>
+        <source>dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>light</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>followSystem</source>
+        <translation>Follow system</translation>
+    </message>
+    <message>
+        <source>Choose the interface appearance. Changes take effect after restarting the application.</source>
+        <translation>Choose the interface appearance. Changes take effect after restarting the application.</translation>
+    </message>
+    <message>
         <location filename="../src/app/app_module_properties.cpp" line="43"/>
         <source>language</source>
         <translation>Language</translation>
@@ -1668,6 +1688,14 @@ Only applicable if option `{}` is on</source>
 <context>
     <name>Vexo::IO::ImageWriterI18N</name>
     <message>
+        <source>transparentBackground</source>
+        <translation>Transparent background</translation>
+    </message>
+    <message>
+        <source>Render transparent RGBA output for PNG previews; background color settings are ignored</source>
+        <translation>Render transparent RGBA output for PNG previews; background color settings are ignored</translation>
+    </message>
+    <message>
         <location filename="../src/io_image/io_image.cpp" line="51"/>
         <source>Image width in pixels</source>
         <translation></translation>
@@ -2669,8 +2697,8 @@ It can be disabled in order to minimize the size of the resulting file.</source>
     <name>Vexo::Main</name>
     <message>
         <location filename="../src/app/main.cpp" line="99"/>
-        <source>Theme for the UI(classic|dark)</source>
-        <translation></translation>
+        <source>Theme for the UI (dark|light|classic|followSystem)</source>
+        <translation>Theme for the UI (dark|light|classic|followSystem)</translation>
     </message>
     <message>
         <location filename="../src/app/main.cpp" line="100"/>

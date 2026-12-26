@@ -8,9 +8,12 @@
 #include "test_graphics.h"
 #include "test_measure.h"
 #include "test_app.h"
+#include "test_theme.h"
 
 #include <QtCore/QtDebug>
 #include <QtCore/QTemporaryFile>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QThread>
 
 #include <cstring>
 #include <memory>
@@ -59,6 +62,15 @@ OutputFile parseOutputFile(const QString& optionCmdLine)
 
 int main(int argc, char* argv[])
 {
+    // Simulate the embedded renderer for the recent-file queue test.
+    if (argc == 5 && std::strcmp(argv[1], "--thumbnail") == 0) {
+        QCoreApplication app(argc, argv);
+        const auto args = app.arguments();
+        if (args.at(3).endsWith("stall.png"))
+            QThread::sleep(15);
+        return QFile::copy(args.at(3), args.at(4)) ? 0 : 1;
+    }
+
     // Preprocess command-line arguments
     QStringList args;
     QString* ptrArgOutputFileName = nullptr;
@@ -80,6 +92,7 @@ int main(int argc, char* argv[])
     vecTest.emplace_back(new Vexo::TestGraphics);
     vecTest.emplace_back(new Vexo::TestMeasure);
     vecTest.emplace_back(new Vexo::TestApp);
+    vecTest.emplace_back(new Vexo::TestTheme);
 
     // Execute unit tests
     //     As QText::qExec() is called for each test object, it would overwrite any output file

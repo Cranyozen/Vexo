@@ -16,6 +16,8 @@
         <file>appicon_64.png</file>
         <file>graphics/opencascade_hatch_1.png</file>
         <file>graphics/rotate_cursor.png</file>
+        <file>preview/background-light.svg</file>
+        <file>preview/background-dark.svg</file>
         <file>themes/classic/back-square.svg</file>
         <file>themes/classic/back.svg</file>
         <file>themes/classic/camera.svg</file>
@@ -102,6 +104,9 @@
         <file>themes/dark/visibility-show-selection.svg</file>
         <file>themes/dark/visibility-hide-selection.svg</file>
         <file>themes/dark/visibility-show-selection-only.svg</file>
+        <file>themes/light/checked.svg</file>
+        <file>themes/light/step-down.svg</file>
+        <file>themes/light/step-up.svg</file>
         <file>menu/new-doc.svg</file>
         <file>menu/open-docs.svg</file>
         <file>menu/recent-files.svg</file>
@@ -156,5 +161,6 @@
     </qresource>
     <qresource prefix="/">
         <file alias="studio.qss">../studio.qss</file>
+        <file alias="studio-light.qss">../studio-light.qss</file>
     </qresource>
 </RCC>

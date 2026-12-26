@@ -256,6 +256,26 @@ Si actif, la déflection utilisée pour la polygonisation de chaque arête sera 
 <context>
     <name>Vexo::AppModuleProperties</name>
     <message>
+        <source>theme</source>
+        <translation>Apparence</translation>
+    </message>
+    <message>
+        <source>dark</source>
+        <translation>Sombre</translation>
+    </message>
+    <message>
+        <source>light</source>
+        <translation>Clair</translation>
+    </message>
+    <message>
+        <source>followSystem</source>
+        <translation>Suivre le système</translation>
+    </message>
+    <message>
+        <source>Choose the interface appearance. Changes take effect after restarting the application.</source>
+        <translation>Choisissez l&apos;apparence de l&apos;interface. La modification prend effet après le redémarrage de l&apos;application.</translation>
+    </message>
+    <message>
         <location filename="../src/app/app_module_properties.cpp" line="43"/>
         <source>language</source>
         <translation>Langue</translation>
@@ -1824,6 +1844,14 @@ Seulement applicable si l&apos;option `%1` est activée</translation>
 <context>
     <name>Vexo::IO::ImageWriterI18N</name>
     <message>
+        <source>transparentBackground</source>
+        <translation>Arrière-plan transparent</translation>
+    </message>
+    <message>
+        <source>Render transparent RGBA output for PNG previews; background color settings are ignored</source>
+        <translation>Produit une sortie RGBA transparente pour les aperçus PNG ; les réglages de couleur d&apos;arrière-plan sont ignorés</translation>
+    </message>
+    <message>
         <location filename="../src/io_image/io_image.cpp" line="51"/>
         <source>Image width in pixels</source>
         <translation>Largeur de l&apos;image en pixels</translation>
@@ -2918,8 +2946,8 @@ Cette option peut être désactivée afin de réduire la taille du fichier résu
     </message>
     <message>
         <location filename="../src/app/main.cpp" line="99"/>
-        <source>Theme for the UI(classic|dark)</source>
-        <translation>Thème de l&apos;IHM (classic|dark)</translation>
+        <source>Theme for the UI (dark|light|classic|followSystem)</source>
+        <translation>Thème de l&apos;interface (dark|light|classic|followSystem)</translation>
     </message>
     <message>
         <location filename="../src/app/main.cpp" line="100"/>
