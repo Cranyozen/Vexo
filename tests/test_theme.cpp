@@ -64,20 +64,9 @@ Theme* vexoTheme()
     return g_activeTheme.get();
 }
 
-void TestTheme::initTestCase()
-{
-    int argc = 0;
-#ifdef VEXO_USE_EGL
-    QtOpenGlUtils::platformSetup(argc, nullptr);
-#endif
-    m_app = new QApplication(argc, nullptr);
-}
-
 void TestTheme::cleanupTestCase()
 {
     g_activeTheme.reset();
-    delete m_app;
-    m_app = nullptr;
 }
 
 void TestTheme::AppearanceSettings_test()

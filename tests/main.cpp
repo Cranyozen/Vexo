@@ -9,6 +9,10 @@
 #include "test_measure.h"
 #include "test_app.h"
 #include "test_theme.h"
+#ifdef VEXO_USE_EGL
+#  include "../src/app/qtopengl_utils.h"
+#endif
+#include <QtWidgets/QApplication>
 
 #include <QtCore/QtDebug>
 #include <QtCore/QTemporaryFile>
@@ -70,6 +74,11 @@ int main(int argc, char* argv[])
             QThread::sleep(15);
         return QFile::copy(args.at(3), args.at(4)) ? 0 : 1;
     }
+
+#ifdef VEXO_USE_EGL
+    Vexo::QtOpenGlUtils::platformSetup(argc, argv);
+#endif
+    QApplication app(argc, argv);
 
     // Preprocess command-line arguments
     QStringList args;
