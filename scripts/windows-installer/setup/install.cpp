@@ -624,55 +624,77 @@ OpResult InstallVexo(const InstallOptions& options, const ProgressFn& progress)
     };
 
     Report(progress, 91, Loc(L"正在更新快捷方式...", L"Updating shortcuts...", L"Mise à jour des raccourcis..."));
-    std::wstring stepError;
-    if (!CreateVexoShortcuts(dir, options.desktopShortcut, options.startMenuShortcut, stepError)) {
-        result.error = stepError;
-        LogLine(result.error);
-        rollback();
+    auto runStep = [&](auto action, bool optional, const wchar_t* success) {
+        std::wstring error;
+        while (!action(error)) {
+            LogLine(error);
+            const int choice = options.onFailure && !options.silent
+                ? options.onFailure(error, optional) : IDCANCEL;
+            if (choice == IDRETRY) {
+                error.clear();
+                continue;
+            }
+            if (optional && choice == IDIGNORE) {
+                const auto note = std::wstring(Loc(L"已跳过：", L"Skipped: ", L"Ignoré : ")) + error;
+                Report(progress, -1, note);
+                result.warning += note + L"\n";
+                return true;
+            }
+            result.error = error;
+            rollback();
+            return false;
+        }
+        Report(progress, -1, success);
+        return true;
+    };
+
+    RemoveVexoShortcuts(true, true, true);
+    if (options.desktopShortcut && !runStep([&](auto& error) {
+            return CreateVexoShortcuts(dir, true, false, error);
+        }, true, Loc(L"已创建桌面快捷方式", L"Desktop shortcut created", L"Raccourci Bureau créé")))
         return result;
-    }
-    Report(progress, 93, (options.desktopShortcut || options.startMenuShortcut)
-                             ? Loc(L"快捷方式已创建", L"Shortcuts created", L"Raccourcis créés")
-                             : Loc(L"已按选项清理旧的 Vexo 快捷方式",
-                                   L"Previous Vexo shortcuts removed according to the selected options",
-                                   L"Anciens raccourcis Vexo supprimés selon les options choisies"));
+    if (options.startMenuShortcut && !runStep([&](auto& error) {
+            return CreateVexoShortcuts(dir, false, true, error);
+        }, true, Loc(L"已创建开始菜单快捷方式", L"Start menu shortcuts created", L"Raccourcis du menu Démarrer créés")))
+        return result;
+
     Report(progress, 94, Loc(L"正在写入卸载注册表信息...", L"Writing uninstall registry entries...",
                              L"Écriture des entrées de désinstallation dans le registre..."));
-    if (!WriteUninstallEntry(options, installedBytes, stepError)) {
-        result.error = stepError;
-        LogLine(result.error);
-        rollback();
+    if (!runStep([&](auto& error) {
+            return WriteUninstallEntry(options, installedBytes, error);
+        }, false, Loc(L"卸载信息已写入", L"Uninstall entry written", L"Entrée de désinstallation créée")))
         return result;
-    }
-    Report(progress, 95, Loc(L"卸载注册表信息已写入", L"Uninstall registry entries written",
-                             L"Entrées de désinstallation écrites dans le registre"));
 
+    Report(progress, 96);
     if (options.fileAssociations) {
-        Report(progress, 96, Loc(L"正在注册文件打开方式...", L"Registering file associations...",
-                                 L"Enregistrement des associations de fichiers..."));
-        if (!RegisterFileAssociations(dir, stepError)) {
-            result.error = stepError;
-            LogLine(result.error);
-            rollback();
+        if (!runStep([&](auto& error) {
+                if (RegisterFileAssociations(dir, error))
+                    return true;
+                bool changed = false;
+                UnregisterFileAssociations(dir, changed);
+                if (oldAssoc) {
+                    std::wstring ignored;
+                    RegisterFileAssociations(oldInfo.installLocation, ignored);
+                }
+                return false;
+            }, true, Loc(L"已注册文件关联", L"File associations registered", L"Associations enregistrées")))
             return result;
-        }
-        Report(progress, 97, Loc(L"已注册 23 个扩展名的“打开方式”",
-                                 L"Registered the \"Open with\" handler for 23 file extensions",
-                                 L"Application d'ouverture enregistrée pour 23 extensions de fichiers"));
-    } else {
-        bool changed = false;
-        UnregisterFileAssociations(dir, changed);
-        if (!oldInfo.installLocation.empty() && !SamePath(oldInfo.installLocation, dir))
-            UnregisterFileAssociations(oldInfo.installLocation, changed);
-        Report(progress, 97, Loc(L"已按选项清理文件打开方式注册",
-                                 L"File association registration removed according to the selected options",
-                                 L"Associations de fichiers supprimées selon les options choisies"));
-    }
+    } else if (!runStep([&](auto& error) {
+            bool changed = false;
+            if (UnregisterFileAssociations(dir, changed) &&
+                (oldInfo.installLocation.empty() || SamePath(oldInfo.installLocation, dir) ||
+                 UnregisterFileAssociations(oldInfo.installLocation, changed)))
+                return true;
+            error = Loc(L"无法清理文件关联。", L"Could not remove file associations.",
+                        L"Impossible de supprimer les associations.");
+            return false;
+        }, true, Loc(L"已清理文件关联", L"File associations removed", L"Associations supprimées")))
+        return result;
 
     if (haveBackup) {
         RemoveTree(backup);
         if (DirExists(backup.wstring())) {
-            result.warning = std::wstring(Loc(L"旧版本的部分文件未能删除：",
+            result.warning += std::wstring(Loc(L"旧版本的部分文件未能删除：",
                                               L"Some files from the previous version could not be deleted: ",
                                               L"Certains fichiers de la version précédente n'ont pas pu être supprimés : ")) + backup.wstring();
             LogLine(result.warning);

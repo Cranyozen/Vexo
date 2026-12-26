@@ -101,21 +101,68 @@ function Invoke-Hidden([string]$Exe, [string[]]$Arguments, [string]$WorkingDirec
     return $process.ExitCode
 }
 
+# Read the Unicode fields directly. The test path includes Chinese characters
+# even on runners whose system code page cannot represent them.
+if (!('VexoTests.Shortcut' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+namespace VexoTests {
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path,
+                     int count, IntPtr findData, uint flags);
+        void GetIDList(out IntPtr value);
+        void SetIDList(IntPtr value);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int count);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int count);
+    }
+
+    public static class Shortcut {
+        public static string[] Read(string path) {
+            var obj = Activator.CreateInstance(Type.GetTypeFromCLSID(
+                new Guid("00021401-0000-0000-C000-000000000046")));
+            try {
+                ((IPersistFile)obj).Load(path, 0);
+                var link = (IShellLinkW)obj;
+                var target = new StringBuilder(32768);
+                var directory = new StringBuilder(32768);
+                link.GetPath(target, target.Capacity, IntPtr.Zero, 4); // SLGP_RAWPATH
+                link.GetWorkingDirectory(directory, directory.Capacity);
+                return new[] { target.ToString(), directory.ToString() };
+            } finally {
+                Marshal.FinalReleaseComObject(obj);
+            }
+        }
+    }
+}
+'@
+}
+
 function Test-Shortcut([string]$Link, [string]$Target, [string]$WorkingDirectory) {
-    if (!(Test-Path -LiteralPath $Link -PathType Leaf)) { return $false }
-    $shell = New-Object -ComObject WScript.Shell
-    try {
-        $shortcut = $shell.CreateShortcut($Link)
-        if (![string]::Equals($shortcut.TargetPath, $Target, [StringComparison]::OrdinalIgnoreCase)) { return $false }
-        if ($WorkingDirectory -and
-            ![string]::Equals(([IO.Path]::GetFullPath($shortcut.WorkingDirectory)).TrimEnd('\'),
-                              ([IO.Path]::GetFullPath($WorkingDirectory)).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+    if (!(Test-Path -LiteralPath $Link -PathType Leaf)) {
+        Write-Warning "Shortcut missing at '$Link'"
+        return $false
+    }
+    $actual = [VexoTests.Shortcut]::Read($Link)
+    $expected = @($Target, $WorkingDirectory)
+    $fields = @('target', 'working directory')
+    for ($i = 0; $i -lt 2; $i++) {
+        $path = [Environment]::ExpandEnvironmentVariables($actual[$i])
+        if (![IO.Path]::IsPathFullyQualified($path) -or
+            ![string]::Equals([IO.Path]::GetFullPath($path).TrimEnd('\'),
+                              [IO.Path]::GetFullPath($expected[$i]).TrimEnd('\'),
+                              [StringComparison]::OrdinalIgnoreCase)) {
+            Write-Warning "Shortcut '$Link' $($fields[$i]) expected '$($expected[$i])', got '$($actual[$i])'"
             return $false
         }
-        return $true
-    } finally {
-        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
     }
+    return $true
 }
 
 function Get-TempUninstallers {

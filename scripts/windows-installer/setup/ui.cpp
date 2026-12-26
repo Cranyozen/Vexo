@@ -883,6 +883,34 @@ void InstallerWindow::BrowseFolder()
     dialog->Release();
 }
 
+int AskInstallFailure(HWND owner, const wchar_t* error, bool optional)
+{
+    const TASKDIALOG_BUTTON buttons[] = {
+        {IDRETRY, Loc(L"重试", L"Retry", L"Réessayer")},
+        {IDCANCEL, Loc(L"取消安装", L"Cancel installation", L"Annuler")},
+        {IDIGNORE, Loc(L"跳过此步骤", L"Skip this step", L"Ignorer cette étape")}
+    };
+    TASKDIALOGCONFIG config{};
+    config.cbSize = sizeof(config);
+    config.hwndParent = owner;
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    config.pszWindowTitle = Loc(L"安装 Vexo", L"Install Vexo", L"Installer Vexo");
+    config.pszMainIcon = TD_WARNING_ICON;
+    config.pszMainInstruction = optional
+        ? Loc(L"此步骤失败，可以跳过并继续安装。", L"This step failed. You can skip it and continue.",
+              L"Cette étape a échoué. Vous pouvez continuer sans elle.")
+        : Loc(L"安装需要完成此步骤。", L"This step is required to install Vexo.",
+              L"Cette étape est nécessaire pour installer Vexo.");
+    config.pszContent = error;
+    config.cButtons = optional ? 3 : 2;
+    config.pButtons = buttons;
+    config.nDefaultButton = IDRETRY;
+    int choice = IDCANCEL;
+    if (FAILED(TaskDialogIndirect(&config, &choice, nullptr, nullptr)))
+        return MessageBoxW(owner, error, config.pszWindowTitle, MB_RETRYCANCEL | MB_ICONWARNING);
+    return choice;
+}
+
 void InstallerWindow::StartInstall()
 {
     if (m_busy || m_finishPage || m_detailsPage)
@@ -893,33 +921,18 @@ void InstallerWindow::StartInstall()
     std::wstring rawPath = Trim(GetControlText(m_editPath));
     if (m_start.upgrade && !m_start.installDir.empty())
         rawPath = m_start.installDir;
-    if (!NormalizeInstallPath(rawPath, normalized, error)) {
-        SetStatus(Loc(L"安装位置无效。", L"Invalid install location.", L"Dossier d'installation non valide."),
-                  kColorError);
-        MessageBoxW(m_hwnd, error.c_str(), Loc(L"安装 Vexo", L"Install Vexo", L"Installer Vexo"),
-                    MB_OK | MB_ICONWARNING);
-        if (!m_start.upgrade) {
+    if (!NormalizeInstallPath(rawPath, normalized, error) ||
+        !ValidateInstallDestination(normalized, error)) {
+        SetStatus(Loc(L"安装位置无法使用。", L"Install location cannot be used.",
+                      L"Dossier d'installation inutilisable."), kColorError);
+        if (AskInstallFailure(m_hwnd, error.c_str(), false) != IDRETRY) {
+            DestroyWindow(m_hwnd);
+        } else if (m_start.upgrade) {
+            PostMessageW(m_hwnd, WM_COMMAND, IDOK, 0);
+        } else {
             SetFocus(m_editPath);
             SendMessageW(m_editPath, EM_SETSEL, 0, -1);
         }
-        return;
-    }
-    std::vector<unsigned char> extractor;
-    if (!ReadEmbeddedResource(kRes7zr, extractor)) {
-        SetStatus(Loc(L"安装文件不完整。", L"Incomplete installer.", L"Programme d'installation incomplet."),
-                  kColorError);
-        MessageBoxW(m_hwnd,
-                    Loc(L"安装文件不完整：未找到 7z 解压组件。\n请重新下载安装包后再试。",
-                        L"The installer is incomplete: the 7z extraction component is missing.\nPlease download the installer again.",
-                        L"Le programme d'installation est incomplet : le composant d'extraction 7z est manquant.\nVeuillez télécharger à nouveau le programme d'installation."),
-                    Loc(L"安装 Vexo", L"Install Vexo", L"Installer Vexo"), MB_OK | MB_ICONERROR);
-        return;
-    }
-    if (!ValidateInstallDestination(normalized, error)) {
-        SetStatus(Loc(L"安装位置无法使用。", L"Install location cannot be used.",
-                      L"Dossier d'installation inutilisable."), kColorError);
-        MessageBoxW(m_hwnd, error.c_str(), Loc(L"安装 Vexo", L"Install Vexo", L"Installer Vexo"),
-                    MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -932,7 +945,7 @@ void InstallerWindow::StartInstall()
                 L"Vexo est en cours d'exécution.\nEnregistrez votre travail et fermez Vexo, puis cliquez sur Réessayer pour continuer."),
             Loc(L"安装 Vexo", L"Install Vexo", L"Installer Vexo"), MB_RETRYCANCEL | MB_ICONWARNING);
         if (choice != IDRETRY) {
-            SetStatus(Loc(L"安装已取消。", L"Installation cancelled.", L"Installation annulée."), kColorMuted);
+            DestroyWindow(m_hwnd);
             return;
         }
         running = FindRunningProcessesInDir(normalized);
@@ -959,13 +972,20 @@ void InstallerWindow::StartInstall()
     if (!options.logPath.empty())
         LogInit(options.logPath);
 
-    std::thread([this, options]() {
+    std::thread([this, options]() mutable {
+        bool cancelled = false;
+        options.onFailure = [&](const std::wstring& error, bool optional) {
+            const int choice = static_cast<int>(SendMessageW(m_hwnd, kMsgInstallFailure, optional,
+                                                             reinterpret_cast<LPARAM>(error.c_str())));
+            cancelled = choice != IDRETRY && choice != IDIGNORE;
+            return choice;
+        };
         OpResult result = InstallVexo(options, [this](int percent, const std::wstring& detail) {
             auto* text = detail.empty() ? nullptr : new std::wstring(detail);
             PostMessageW(m_hwnd, kMsgProgress, static_cast<WPARAM>(percent), reinterpret_cast<LPARAM>(text));
         });
         auto* done = new WorkerResult{result.ok, result.pendingReboot, std::move(result.error), std::move(result.warning)};
-        PostMessageW(m_hwnd, kMsgDone, 0, reinterpret_cast<LPARAM>(done));
+        PostMessageW(m_hwnd, kMsgDone, cancelled, reinterpret_cast<LPARAM>(done));
     }).detach();
 }
 
@@ -988,10 +1008,10 @@ void InstallerWindow::EnterFinish(bool ok, const WorkerResult& result)
                                                             L"Une erreur inconnue s'est produite pendant l'installation."))
                                          : result.error;
         AppendDetail(std::wstring(Loc(L"安装失败：", L"Installation failed: ", L"Échec de l'installation : ")) + message);
-        MessageBoxW(m_hwnd, message.c_str(), Loc(L"安装 Vexo", L"Install Vexo", L"Installer Vexo"),
-                    MB_OK | MB_ICONERROR);
-        Layout();
-        InvalidateRect(m_hwnd, nullptr, TRUE);
+        if (AskInstallFailure(m_hwnd, message.c_str(), false) == IDRETRY)
+            PostMessageW(m_hwnd, WM_COMMAND, IDOK, 0);
+        else
+            DestroyWindow(m_hwnd);
         return;
     }
 
@@ -1007,16 +1027,21 @@ void InstallerWindow::EnterFinish(bool ok, const WorkerResult& result)
     Layout();
     InvalidateRect(m_hwnd, nullptr, TRUE);
     SetFocus(m_btnFinish);
+    if (!result.warning.empty())
+        MessageBoxW(m_hwnd, result.warning.c_str(), Loc(L"安装完成", L"Installation complete",
+                    L"Installation terminée"), MB_OK | MB_ICONWARNING);
 }
 
 void InstallerWindow::FinishAndClose()
 {
     if (m_finishPage && SendMessageW(m_chkRun, BM_GETCHECK, 0, 0) == BST_CHECKED) {
         const std::wstring exe = JoinPath(m_installDir, L"vexo.exe");
-        if (!LaunchProcess(exe, L"", m_installDir)) {
-            MessageBoxW(m_hwnd, (std::wstring(Loc(L"无法启动 Vexo：\n", L"Could not launch Vexo:\n",
-                                                  L"Impossible de lancer Vexo :\n")) + exe).c_str(),
-                        Loc(L"安装 Vexo", L"Install Vexo", L"Installer Vexo"), MB_OK | MB_ICONWARNING);
+        while (!LaunchProcess(exe, L"", m_installDir)) {
+            const auto message = std::wstring(Loc(L"安装已完成，但无法启动 Vexo。取消将关闭安装向导。\n",
+                L"Vexo is installed but could not start. Cancel closes the installer.\n",
+                L"Vexo est installé mais ne démarre pas. Annuler ferme l'assistant.\n")) + exe;
+            if (MessageBoxW(m_hwnd, message.c_str(), L"Vexo", MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY)
+                break;
         }
     }
     DestroyWindow(m_hwnd);
@@ -1157,6 +1182,8 @@ LRESULT InstallerWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
         }
         break;
     }
+    case kMsgInstallFailure:
+        return AskInstallFailure(m_hwnd, reinterpret_cast<const wchar_t*>(lParam), wParam != 0);
     case kMsgProgress: {
         std::unique_ptr<std::wstring> detail(reinterpret_cast<std::wstring*>(lParam));
         if (detail && !detail->empty())
@@ -1174,6 +1201,11 @@ LRESULT InstallerWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
         std::unique_ptr<WorkerResult> result(reinterpret_cast<WorkerResult*>(lParam));
         if (!result || !m_busy)
             return 0;
+        if (wParam) {
+            SetBusy(false);
+            DestroyWindow(m_hwnd);
+            return 0;
+        }
         const bool ok = result->ok;
         EnterFinish(ok, *result);
         return 0;

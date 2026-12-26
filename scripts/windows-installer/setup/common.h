@@ -62,7 +62,10 @@ inline constexpr std::array<const wchar_t*, 23> kExtensions = {
     L".x3d", L".x"
 };
 
+inline constexpr UINT kMsgInstallFailure = WM_APP + 3;
+
 struct InstallOptions {
+    std::function<int(const std::wstring&, bool)> onFailure;
     std::wstring installDir;
     bool desktopShortcut = true;
     bool startMenuShortcut = true;

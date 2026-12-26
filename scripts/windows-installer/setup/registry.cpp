@@ -677,7 +677,6 @@ bool CreateVexoShortcuts(const std::wstring& installDir, bool desktop, bool star
     const std::wstring exe = JoinPath(dir, L"vexo.exe");
     const std::wstring uninstaller = JoinPath(dir, kUninstallExe);
 
-    RemoveVexoShortcuts(true, true, true);
     const HRESULT coInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const bool needUninit = SUCCEEDED(coInit);
     bool ok = true;
