@@ -12,7 +12,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 **不适用场景**：建模、特征编辑、装配设计，以及完整还原 SolidWorks 或 Blender 工程。
 
-[项目主页](https://github.com/Cranyozen/Vexo) · [问题反馈](https://github.com/Cranyozen/Vexo/issues) · [发行版](https://github.com/Cranyozen/Vexo/releases) · [自动构建](https://github.com/Cranyozen/Vexo/actions)
+[Windows 编译](#windows-编译) · [Linux 编译](#linux-编译) · [项目主页](https://github.com/Cranyozen/Vexo) · [问题反馈](https://github.com/Cranyozen/Vexo/issues) · [发行版](https://github.com/Cranyozen/Vexo/releases) · [自动构建](https://github.com/Cranyozen/Vexo/actions)
 
 ![Vexo 中文界面中同时打开 STEP、glTF、3MF 和 STL 样例，当前显示 STL 齿轮模型](doc/vexo-model-view-88388a4c.png)
 
@@ -21,10 +21,10 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 ### 获取程序
 
 - 发行包由 GitHub Actions 自动构建。推送 `v*` 标签后，构建产物将发布至 [Releases](https://github.com/Cranyozen/Vexo/releases)；日常构建产物可在 [Actions](https://github.com/Cranyozen/Vexo/actions) 页面下载。
-- **Windows**：解压完整目录后运行 `vexo.exe`。须保留随包提供的运行库、Qt 插件及许可文件（本地 `dist/` 中为 `LICENSE`，CI 包中为 `LICENSE.txt`），不可仅复制可执行文件；本地 `dist/` 布局中运行库位于 `runtime/`。
+- **Windows**：解压完整目录后运行 `vexo.exe`，保留随包提供的运行库、Qt 插件及许可文件。
 - **Linux**：Ubuntu 26.04 的 `.deb` 包使用 `sudo apt install ./Vexo-...deb` 安装；AppImage 需先执行 `chmod +x`。若系统未安装 FUSE，可将 `--appimage-extract-and-run` 作为首个选项。AppImage 通过 `--convert` 调用命令行转换器。
 - **macOS**：解压后得到 `vexo.app`。当前采用 ad hoc 签名，尚未经过 Apple 公证。
-- 命令行转换器 `vexo-conv` 随 CI 包提供；本地 `build.ps1` 仅构建图形界面，不构建该转换器。
+- Windows CI 和本地 Windows 预设均构建命令行转换器 `vexo-conv`。
 
 ### 打开与浏览模型
 
@@ -111,8 +111,6 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 | `--no-progress` | 不显示进度 |
 | `--system-info` | 显示版本、依赖库及可用格式后退出 |
 
-本地 `build.ps1` 不构建 `vexo-conv`。请使用 CI 包，或在 CMake 构建时保持 `Vexo_BuildConvCli=ON`（默认值为 ON）。
-
 ## 文件打开方式
 
 ### 在程序中设置
@@ -180,7 +178,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 - 实验性 NURBS 路径按齐次坐标解释正权重控制点，可处理三维边界、UV 曲线及单环曲面；跨接缝的相邻 UV 边按整周期平移。自由曲面求交仅接受可由两个不同端点唯一确定且通过残差抽查的开放分支；闭合交线、多解及无法验证的实体会回退至显示网格。新增能力使用 `scripts/check-sw-nurbs.cpp` 中的合成 XT 节点测试，仍需真实含权重的 SLDPRT 验证。
 - 颜色、透明度及部分贴图会尽量转换为 XCAF 材质；光泽度与金属感为近似值。Windows 版会尝试从 `%ProgramFiles%/SOLIDWORKS Corp/SOLIDWORKS/data/Images/shaders` 读取螺纹贴图 `diffuse/thread.png` 与铸造表面法线贴图 `surfacefinish/cast.dds`；缺少资源时仍显示基础颜色。贴图坐标为近似值，导出模型可能包含本机贴图。
 - 解压使用 [zlib 1.3.1 的 puff](https://github.com/madler/zlib/tree/v1.3.1/contrib/puff)，许可见 [puff.h](src/io_sldprt/puff/puff.h)。
-- 验证实体与局部曲面导出：`node scripts/check-sw-spline.mjs build-ui/vexo-conv.exe "耐烧舵机.SLDPRT"`。
+- 验证实体与局部曲面导出：`node scripts/check-sw-spline.mjs build/Release/vexo-conv.exe "耐烧舵机.SLDPRT"`。
 
 </details>
 
@@ -206,36 +204,160 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 ## 构建
 
-### 跨平台 CMake
+### 从源码开始
 
-需要 C++17 工具链、CMake 3.16+、Qt（5.12+ 或 Qt 6）、OpenCascade 及 Assimp 开发包。Linux、macOS 与常规 Windows 构建沿用上游 CMake 入口，默认使用系统 Qt 插件路径。
+[Windows 编译](#windows-编译) · [Linux 编译](#linux-编译) · [增量构建与排错](#增量构建与排错)
+
+以下步骤构建 Release 版查看器、命令行转换器和单元测试。已有源码时直接进入含 `CMakeLists.txt` 的仓库根目录。首次下载时先安装 Git（Ubuntu 可用 `sudo apt update && sudo apt install git`），然后执行：
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVexo_BuildTests=ON -DVexo_BuildPluginAssimp=ON
-cmake --build build --config Release --parallel
+git clone https://github.com/Cranyozen/Vexo.git
+cd Vexo
 ```
 
-- `Vexo_BuildApp` 与 `Vexo_BuildConvCli` 默认均为 ON，将构建图形界面与命令行转换器。
-- `Vexo_BuildPluginAssimp=ON` 启用 Assimp 支持的网格及三维场景格式。
-- `Vexo_BuildTests=ON` 构建单元测试。Linux/macOS 单配置构建可在 `build` 目录运行 `./test-vexo`；无桌面的 Linux 环境需要虚拟显示服务，例如 `xvfb-run -a ctest --test-dir build --output-on-failure`。
-- 依赖安装、各平台 CI 命令及打包细节见 [.github/workflows](.github/workflows) 与 [CI 说明](.github/CI_OVERVIEW.md)。
+两端都使用 `build/`。Windows 与 WSL 请分别克隆源码，避免共用含有绝对路径和编译器信息的 CMake 缓存。以下命令均从各自仓库根目录执行。
 
-### Windows 本地构建
+| 目标 | Windows x64 | Linux |
+| --- | --- | --- |
+| 图形查看器 | `build/Release/vexo.exe` | `build/vexo` |
+| 命令行转换器 | `build/Release/vexo-conv.exe` | `build/vexo-conv` |
+| 单元测试 | `build/Release/test-vexo.exe` | `build/test-vexo` |
 
-Git 与 CMake 共用项目根目录。以下命令均从仓库根目录执行。脚本依赖本机已有的开发环境；仅克隆源码不包含开发包与发行运行库。
+### Windows 编译
 
-- Visual Studio 18 Community 的 MSVC x64、CMake 与 Ninja。工具路径配置于 [build-ui.cmd](scripts/windows-local/build-ui.cmd)，安装位置不同时需修改该文件。
-- 根目录的 `deps/` 包含 Qt 5.15.2（msvc2019_64）、Assimp 6.0.5、OpenCascade 7.9.3 的头文件与导入库。
-- 根目录的 `dist/runtime/` 需预先放置 DLL、QtPlugins 与 OpenCascade 资源。部署脚本将依据 DLL 清单生成 `runtime.manifest`。
+#### 1. 安装工具链和 Qt
+
+1. 在 Visual Studio Installer 中为 Visual Studio 2022 或更新版本安装“使用 C++ 的桌面开发”，确认包含 MSVC x64 工具集、Windows SDK 和适配所用 Visual Studio 的 CMake（预设至少需要 3.21）。
+2. 用 Qt 安装器安装 Qt 6.8.3 的 **MSVC 2022 64-bit** 组件，包含 Qt Base、SVG 和 Qt Tools。MinGW 版不能与这里的 MSVC 开发包混用。
+3. 打开 **Developer PowerShell for Visual Studio**，进入仓库根目录。下文使用 PowerShell，命令需在同一窗口执行。将第一行改为实际 Qt 安装路径。
 
 ```powershell
-.\build.ps1 -BuildOnly
+$qt = 'C:\Qt\6.8.3\msvc2022_64'
+$env:Path = "$qt\bin;$env:Path"
+$env:CMAKE_PREFIX_PATH = "$qt;$env:CMAKE_PREFIX_PATH"
+Get-Command cl, cmake, qmake
+cmake --version
+qmake -v
+cmake --list-presets
 ```
 
-- `-BuildOnly` 仅执行编译，不进行部署。省略该参数时将部署至 `dist/`；若目标被占用，脚本会结束对应路径的查看器进程，请先保存工作。
-- 更改类布局或发现增量构建遗漏头文件时，请添加 `-Clean`。
-- 日志位于 `build-ui/configure.log` 与 `build-ui/compile.log`。
-- 该本地脚本使用 Qt 5、私有运行库及预编译头，仅构建图形界面，不构建 `vexo-conv` 或单元测试。
+确认 `qmake -v` 指向 Qt 6.8.3，预设列表中有 `windows-ci`。如果环境变量 `CMAKE_GENERATOR` 指向 Ninja，请在当前窗口用 `Remove-Item Env:CMAKE_GENERATOR` 取消覆盖，让 CMake 选择 Visual Studio 生成器。
+
+#### 2. 下载并校验 OpenCascade 和 Assimp
+
+以下命令使用 [Windows CI](.github/workflows/ci_windows.yml) 的 x64 开发包和 SHA-256 校验值，解压到 Git 忽略的 `deps/`。已有相同 SDK 时可跳过下载，在下一步填写实际路径。保留 OpenCascade 压缩包中的第三方库目录及其相对位置。
+
+```powershell
+$packages = @{
+    'OpenCASCADE-7.9.0-vc14-64.zip' = 'e3ec8adea37dd519d6580e3dd1288625c2b0dccbd811c9348c4b138ff9938d32'
+    'assimp-6.0.5.zip' = '7f4fbcbbc9d04d88a790e12bde60c4ffe1f46dd6c40cec8ce8b36f80c11e175a'
+}
+New-Item -ItemType Directory -Force deps | Out-Null
+foreach ($name in $packages.Keys) {
+    $file = "deps/$name"
+    Invoke-WebRequest "https://www.fougue.pro/share/bin/$name" -OutFile $file -ErrorAction Stop
+    if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $packages[$name]) {
+        throw "校验失败，停止解压 $name"
+    }
+    Expand-Archive -LiteralPath $file -DestinationPath deps -ErrorAction Stop
+}
+```
+
+#### 3. 配置并编译
+
+[windows-ci 预设](CMakePresets.json) 统一指定 x64、Release、Assimp、测试和运行库复制选项。只需指定本机 SDK 路径。OpenCascade 指向含 `env.bat` 的目录，Assimp 指向含 `assimpConfig.cmake` 的目录。
+
+```powershell
+$occ = "$PWD/deps/OpenCASCADE-7.9.0-vc14-64/opencascade-7.9.0"
+$assimp = "$PWD/deps/assimp-6.0.5/lib/cmake/assimp-6.0"
+Get-Item "$occ/env.bat", "$assimp/assimpConfig.cmake" -ErrorAction Stop
+cmake --preset windows-ci "-DOpenCASCADE_DIR=$occ" "-Dassimp_DIR=$assimp"
+if ($LASTEXITCODE) { throw 'CMake 配置失败' }
+cmake --build --preset windows-ci --parallel 4
+if ($LASTEXITCODE) { throw '编译失败' }
+```
+
+#### 4. 测试、转换和启动
+
+测试程序需要 Qt 的 `bin` 在 `PATH` 中。下面在子进程内将临时目录设为构建目录，测试完成后自动恢复原环境。
+
+```powershell
+cmd /c 'cd build && set "TEMP=%CD%\build" && set "TMP=%CD%\build" && Release\test-vexo.exe -o utests-output.txt'
+$testStatus = $LASTEXITCODE
+Get-Content build/utests-output.txt -Tail 12
+if ($testStatus) { throw '测试失败，请检查 build/utests-output.txt' }
+
+.\build\Release\vexo-conv.exe --no-progress tests/inputs/cube.step -e build/check.stl
+if ($LASTEXITCODE -or !(Get-Item build/check.stl).Length) { throw 'STEP 转换失败' }
+.\build\Release\vexo.exe tests/inputs/cube.step
+```
+
+查看器应显示立方体。日常运行可直接打开 `build/Release/vexo.exe`，保留同目录 DLL 和插件。分发时参考 Windows CI 的打包任务，在 `build/deploy/` 暂存文件并运行 `windeployqt`。
+
+### Linux 编译
+
+#### 1. 安装 Ubuntu 依赖
+
+以下命令对应 [Linux CI](.github/workflows/ci_desktop.yml) 的 Ubuntu 26.04 x64 和 ARM64，使用系统提供的 Qt 6、OpenCascade、TBB 和 Assimp 开发包。两种架构均在目标系统上原生编译。其他发行版需按包管理器调整软件包名。
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential git cmake pkg-config \
+  qt6-base-dev qt6-base-private-dev qt6-svg-dev qt6-svg-plugins \
+  libqt6opengl6-dev libxcb-cursor0 libocct-data-exchange-dev \
+  libocct-draw-dev occt-misc libtbb-dev libxi-dev libassimp-dev \
+  xvfb xauth locales
+sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15
+```
+
+`localedef` 生成测试所需的法语区域设置，不改变默认语言。制作 DEB 和 AppImage 时另装 `dpkg-dev` 和 `squashfs-tools`。Ubuntu 24.04 自带的 OpenCascade 7.6.3 低于 7.7，配置时会禁用 VRML 读取。
+
+#### 2. 配置并编译
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=ON \
+  -DVexo_BuildApp=ON -DVexo_BuildConvCli=ON \
+  -DVexo_BuildPluginAssimp=ON -DCMAKE_REQUIRE_FIND_PACKAGE_assimp=ON \
+  -DVexo_BuildTests=ON
+cmake --build build --parallel 4 --target vexo vexo-conv test-vexo
+```
+
+配置日志应列出 Qt 6、OpenCascade 和 Assimp 版本，结尾显示 `Build files have been written to`。如果依赖安装在自定义位置，在配置命令中追加 `-DCMAKE_PREFIX_PATH="/opt/qt6;/opt/occt;/opt/assimp"`，将示例路径替换为实际安装前缀。
+
+#### 3. 运行测试和示例
+
+```bash
+xvfb-run -a ctest --test-dir build --output-on-failure --no-tests=error
+./build/vexo-conv --no-progress tests/inputs/cube.step -e build/check.stl
+test -s build/check.stl && ls -lh build/check.stl
+```
+
+测试通过时 CTest 会显示 `100% tests passed`。在带桌面环境的终端中启动查看器：
+
+```bash
+./build/vexo tests/inputs/cube.step
+```
+
+无桌面的服务器可以只运行测试和转换命令。WSL 中交互查看模型需要可用的图形显示环境，例如 WSLg。
+
+### 增量构建与排错
+
+修改 C++ 源码后，在仓库根目录执行对应平台的构建命令即可。修改 SDK 路径或构建选项时，先重新执行配置步骤。
+
+| 任务 | Windows PowerShell | Linux Bash |
+| --- | --- | --- |
+| 增量编译 | `cmake --build --preset windows-ci --parallel 4` | `cmake --build build --parallel 4` |
+| 只编译查看器 | `cmake --build --preset windows-ci --target vexo` | `cmake --build build --target vexo` |
+| 清理后重编 | `cmake --build --preset windows-ci --clean-first --parallel 4` | `cmake --build build --clean-first --parallel 4` |
+
+- **提示生成器或源码目录不匹配**。关闭正在运行的查看器，将旧 `build/` 改名备份，再从配置步骤开始。`--clean-first` 会保留 CMake 缓存。
+- **找不到 Qt 或加载了错误版本**。核对 Windows 的 `Get-Command qmake`、`qmake -v` 和 `CMAKE_PREFIX_PATH`。Linux 检查开发包是否已安装。拓竹跨文件 3MF 和 ZPAC 需要与 Qt 版本匹配的私有头文件，检查配置日志中的 `Bambu 3MF and ZPAC support`。
+- **Windows 缺少 DLL**。先构建全部目标，让查看器的构建后步骤复制依赖。确认 SDK 与程序均为 x64，并检查 Qt 的 `bin` 是否在当前终端的 `PATH` 中。
+- **Linux 提示无法连接显示器或加载 xcb**。检查 `libxcb-cursor0`、`xauth`、`xvfb` 是否已安装。无桌面测试使用上面的 `xvfb-run` 命令。
+- **编译时内存不足**。将 `--parallel 4` 改为 `--parallel 2` 或 `--parallel 1`。
+
+macOS 的 Qt 6、Homebrew 依赖、编译和打包步骤见 [桌面 CI](.github/workflows/ci_desktop.yml)。各平台任务说明见 [CI 说明](.github/CI_OVERVIEW.md)。
 
 ### 自动构建与发行包
 
@@ -251,7 +373,7 @@ Git 与 CMake 共用项目根目录。以下命令均从仓库根目录执行。
 
 三端 Release 默认启用体积优化及编译器支持的链接时优化，可通过 `-DVexo_OptimizeSize=OFF` 关闭。Linux 的 DEB 使用系统依赖与 XZ 压缩，macOS 在签名前移除本地符号。Windows CI 使用对应版本的 OCCT 源码重新编译 TKService，保留 FreeImage 与 FreeType，关闭视频及 VR 支持。
 
-本地完成部署后，在 Visual Studio x64 开发者 PowerShell 中运行以下命令。将 `$third` 指向包含 `freeimage-*/` 与 `freetype-*/` 的 SDK 目录，并确保 `deps/occt/src`、头文件、导入库及运行库属于同一 OCCT 版本。
+按 Windows CI 准备好 `build/deploy/` 后，在 Visual Studio x64 开发者 PowerShell 中运行以下命令。将 `$third` 指向包含 `freeimage-*/` 与 `freetype-*/` 的 SDK 目录，并确保 `deps/occt/src`、头文件、导入库及运行库属于同一 OCCT 版本。
 
 ```powershell
 cmake -S cmake/lean-service -B build-service -G Ninja -DCMAKE_BUILD_TYPE=Release `
@@ -267,7 +389,7 @@ cmake --build build-service
 
 Windows CI 在发布目录中验证程序启动与 STEP 转换，随后直接上传该目录。下载 GitHub Actions 产物后，解压一次 ZIP 即可运行。
 
-打包脚本检查 TKService 导出符号与 DLL 依赖，保留模型自身的贴图，省去未使用的 OCCT 预设纹理及生成头文件。输出目录必须为新目录，可通过 `-Destination` 指定。缺少重编所需的 SDK 时，可单独运行 `.\scripts\windows-local\package.ps1`，沿用原版 TKService 及其依赖。两种方式均保留原始 `dist`。
+打包脚本检查 TKService 导出符号与 DLL 依赖，保留模型自身的贴图，省去未使用的 OCCT 预设纹理及生成头文件。输出目录必须为新目录，可通过 `-Destination` 指定。缺少重编所需的 SDK 时，可单独运行 `.\scripts\windows-local\package.ps1`，沿用原版 TKService 及其依赖。两种方式均保留原始 `build/deploy`。
 
 ### Windows Qt 6 静态精简版
 
@@ -318,14 +440,14 @@ Windows 精简版默认启用 DataMin（`-CompactTables`），需要 Python 3.8 
 
 ## 验证
 
-1. **手动冒烟测试**：启动 `dist/vexo.exe`，打开 `tests/inputs/cube.step`，确认模型、工具栏图标及中文菜单显示正常。测量立方体两个相邻面，中心距应约为 7.07 mm，最小距离为 0 mm。切换小数位并清除标注。
+1. **手动冒烟测试**：启动 `build/Release/vexo.exe`，打开 `tests/inputs/cube.step`，确认模型、工具栏图标及中文菜单显示正常。测量立方体两个相邻面，中心距应约为 7.07 mm，最小距离为 0 mm。切换小数位并清除标注。
 2. **格式回归测试**：使用 PowerShell 7、Git 及 Windows 构建，在项目根目录运行以下脚本。脚本使用仓库中的 10 个样例，首次运行时从 [Assimp v6.0.2 测试目录](https://github.com/assimp/assimp/tree/v6.0.2/test/models) 下载另外 9 个样例，并核对 Git 对象 ID。测试检查进程退出码、PNG 尺寸、前景及亮度，结果保存于 `checks/formats/`，可逐张检查几何与材质。该测试覆盖导入与缩略图渲染，不覆盖导出。
 
 ```powershell
 .\scripts\windows-local\test-formats.ps1
 ```
 
-3. **单元测试**：CI 在 Windows 上运行 `test-vexo.exe`，在 Linux/macOS 上运行 CTest。使用跨平台 CMake 构建并开启 `Vexo_BuildTests=ON` 后，可运行 `ctest --test-dir build --output-on-failure`。本地 `build.ps1` 不构建测试。
+3. **单元测试**：CI 在 Windows 上运行 `test-vexo.exe`，在 Linux/macOS 上运行 CTest。使用跨平台 CMake 构建并开启 `Vexo_BuildTests=ON` 后，可运行 `ctest --test-dir build --output-on-failure`。
 
 ## 项目结构
 
@@ -346,7 +468,7 @@ Windows 精简版默认启用 DataMin（`-CompactTables`），需要 Python 3.8 
 | `.github/` | CI、发布流程与 CI 说明 |
 | `doc/` | 截图、性能记录与上游问题核查 |
 | `images/`、`i18n/`、`runtime_config/`、`studio.qss` | 图标、翻译、运行配置与主题 |
-| `deps/`、`build-ui/`、`dist/`、`checks/`、`archive/`、`out/` | 本地依赖、构建、打包、测试与归档目录，均被 Git 忽略 |
+| `deps/`、`build/`、`dist/`、`checks/`、`archive/`、`out/` | 本地依赖、构建、打包、测试与归档目录，均被 Git 忽略 |
 
 ## 许可与上游
 

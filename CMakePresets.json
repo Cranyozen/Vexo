@@ -1,0 +1,28 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "windows-ci",
+      "displayName": "Windows x64 (CI)",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "binaryDir": "${sourceDir}/build",
+      "architecture": "x64",
+      "cacheVariables": {
+        "Vexo_EnablePch": "OFF",
+        "Vexo_BuildApp": "ON",
+        "Vexo_BuildConvCli": "ON",
+        "Vexo_BuildTests": "ON",
+        "Vexo_BuildPluginAssimp": "ON",
+        "Vexo_PostBuildCopyRuntimeDLLs": "ON",
+        "Vexo_PrivateRuntime": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-ci",
+      "configurePreset": "windows-ci",
+      "configuration": "Release"
+    }
+  ]
+}

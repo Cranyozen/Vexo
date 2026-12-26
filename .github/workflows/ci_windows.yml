@@ -100,24 +100,18 @@ jobs:
     - name: Build
       shell: cmd
       run: |
-        mkdir ${{github.workspace}}\build
-        cd ${{github.workspace}}\build
-        cmake .. ^
-          -DVexo_EnablePch=OFF ^
-          -DVexo_BuildTests=ON ^
-          -DVexo_BuildPluginAssimp=ON ^
-          -DVexo_PostBuildCopyRuntimeDLLs=ON ^
+        cmake --preset windows-ci ^
           -DOpenCASCADE_DIR=${{github.workspace}}/OpenCASCADE-%occ_version%-vc14-64/opencascade-%occ_version% ^
           -Dassimp_DIR=${{github.workspace}}/assimp-%assimp_version%/lib/cmake/assimp-%assimp_version:~0,3%
         if errorlevel 1 exit /b 1
-        cmake --build . ^
-          --config Release ^
-          --parallel ${{steps.cpu-cores.outputs.count}}
+        cmake --build --preset windows-ci --parallel ${{steps.cpu-cores.outputs.count}}
 
     - name: Execute Unit Tests
       working-directory: ${{github.workspace}}/build
       shell: cmd
       run: |
+        set "TEMP=%CD%"
+        set "TMP=%CD%"
         Release\test-vexo.exe -o utests-output.txt
         set "test_status=%ERRORLEVEL%"
         type utests-output.txt

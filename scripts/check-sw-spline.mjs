@@ -1,4 +1,4 @@
-// node scripts/check-sw-spline.mjs build-ui/vexo-conv.exe path/to/servo.SLDPRT
+// node scripts/check-sw-spline.mjs build/Release/vexo-conv.exe path/to/servo.SLDPRT
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

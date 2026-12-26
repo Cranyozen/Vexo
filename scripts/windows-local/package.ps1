@@ -1,6 +1,6 @@
 # Run from an x64 VS developer shell. Never modify the input deployment.
 param(
-    [string]$Source = "$PSScriptRoot/../../dist",
+    [string]$Source = "$PSScriptRoot/../../build/deploy",
     [string]$Destination = "$PSScriptRoot/../../out/Vexo-Windows-x64-Release",
     [string]$Service,
     [string]$CompactExe,

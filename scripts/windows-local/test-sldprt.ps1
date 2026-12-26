@@ -2,15 +2,15 @@
 param(
     [Parameter(Mandatory)][string]$Coffee,
     [Parameter(Mandatory)][string]$CoffeePot,
-    [string]$Build = 'build-ui'
+    [string]$Build = 'build/Release'
 )
 $ErrorActionPreference = 'Stop'
 $dir = (Resolve-Path $Build).Path
 $oldPath = $env:PATH
 $oldPlugins = $env:QT_PLUGIN_PATH
 try {
-    $env:PATH = "$dir\runtime;$oldPath"
-    $env:QT_PLUGIN_PATH = "$dir\runtime\QtPlugins"
+    $env:PATH = "$dir;$oldPath"
+    $env:QT_PLUGIN_PATH = "$dir\plugins"
     $out = New-Item -ItemType Directory -Path (Join-Path $dir ([guid]::NewGuid().ToString()))
     $expected = 1012,2164
     $models = $Coffee,$CoffeePot

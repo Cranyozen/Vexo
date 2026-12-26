@@ -1,5 +1,5 @@
 # Requires PowerShell 7, Git and a Windows build of Vexo.
-param([string]$Exe = 'dist/vexo.exe')
+param([string]$Exe = 'build/Release/vexo.exe')
 $ErrorActionPreference = 'Stop'
 Push-Location "$PSScriptRoot/../.."
 try {

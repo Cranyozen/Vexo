@@ -1,7 +1,7 @@
 # Register only for the current user. Never change UserChoice or extension defaults.
 [CmdletBinding()]
 param(
-    [string]$Exe = "$PSScriptRoot\..\..\dist\vexo.exe",
+    [string]$Exe = "$PSScriptRoot\..\..\build\Release\vexo.exe",
     [switch]$Unregister
 )
 $ErrorActionPreference = 'Stop'
