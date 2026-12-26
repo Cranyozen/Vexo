@@ -82,9 +82,9 @@ protected:
 } // namespace
 
 // Qt events are logical pixels. OCCT consumes framebuffer coordinates.
-auto WidgetOccViewController::toPosition(const QPoint& pnt) const -> Position
+auto WidgetOccViewController::toPosition(const QPointF& pnt) const -> Position
 {
-    const QPoint pixel = pnt * m_occView->widget()->devicePixelRatioF();
+    const QPoint pixel = (pnt * m_occView->widget()->devicePixelRatioF()).toPoint();
     return {pixel.x(),pixel.y()};
 }
 
@@ -112,7 +112,7 @@ bool WidgetOccViewController::eventFilter(QObject* watched, QEvent* event)
 
     if (event->type() == QEvent::Enter) {
         m_inputSequence.clear();
-        if (QGuiApplication::platformName() == QLatin1String("xcb"))
+        if (QGuiApplication::platformName() == QLatin1String("xcb") || QtGuiUtils::isWayland())
             m_occView->widget()->setFocus(Qt::MouseFocusReason);
         else
             m_occView->widget()->grabKeyboard();
@@ -249,13 +249,12 @@ void WidgetOccViewController::handleKeyRelease(const QKeyEvent* event)
 void WidgetOccViewController::handleMouseButtonPress(const QMouseEvent* event)
 {
     m_inputSequence.push(event->button());
-    const QPoint currPos = m_occView->widget()->mapFromGlobal(QtGuiUtils::globalPosition(event));
-    m_prevPos = toPosition(currPos);
+    m_prevPos = toPosition(QtGuiUtils::localPosition(event));
 }
 
 void WidgetOccViewController::handleMouseMove(const QMouseEvent* event)
 {
-    const Position currPos = toPosition(m_occView->widget()->mapFromGlobal(QtGuiUtils::globalPosition(event)));
+    const Position currPos = toPosition(QtGuiUtils::localPosition(event));
     const Position prevPos = m_prevPos;
     m_prevPos = currPos;
     if (m_actionMatcher->matchRotation())
@@ -285,12 +284,12 @@ void WidgetOccViewController::handleMouseButtonRelease(const QMouseEvent* event)
     m_inputSequence.release(event->button());
     const bool hadDynamicAction = this->hasCurrentDynamicAction();
     if (this->isWindowZoomingStarted())
-        this->windowZoom(toPosition(m_occView->widget()->mapFromGlobal(QtGuiUtils::globalPosition(event))));
+        this->windowZoom(toPosition(QtGuiUtils::localPosition(event)));
 
     this->stopDynamicAction();
     if (!hadDynamicAction) {
         if (event->button() == Qt::LeftButton) {
-            const auto pos = toPosition(m_occView->widget()->mapFromGlobal(QtGuiUtils::globalPosition(event)));
+            const auto pos = toPosition(QtGuiUtils::localPosition(event));
             this->signalMouseMoved.send(pos.x, pos.y);
         }
         this->signalMouseButtonClicked.send(fnOccMouseBtn(event->button()));

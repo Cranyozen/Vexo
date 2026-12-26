@@ -6,7 +6,7 @@ param(
     [string]$AssimpSource,
     [switch]$BuildQt,
     [string]$StaticQt = "$PSScriptRoot/../../out/q6/sdk",
-    [string]$OcctSource = "$PSScriptRoot/../../out/q6/OCCT-858dd02fed80c8ca68cf1d70a6e03ecf97f849ca",
+    [string]$OcctSource = "$PSScriptRoot/../../out/q6/OCCT-a016080bf6738d6aeae020badee4e888ad1540a5",
     [switch]$CompactTables = $true,
     [switch]$OcctLto,
     [switch]$TestImages
@@ -50,7 +50,7 @@ try {
     if ($OcctLto) { $occ = "$PWD/out/q6/occgl" }
     $app = "$PWD/out/q6/app"
     $occtSrc = (Get-Item -LiteralPath $OcctSource).FullName
-    $occtSdk = (Get-Item -LiteralPath "$sdk/../opencascade-7.9.0").FullName
+    $occtSdk = (Get-Item -LiteralPath "$sdk/../opencascade-7.9.3").FullName
     $workflow = Get-Content .github/workflows/ci_windows.yml -Raw
     if ($workflow -notmatch "(?m)^ +version: '(\d+\.\d+\.\d+)'") { throw 'Missing CI Qt version' }
     $expected = $Matches[1]

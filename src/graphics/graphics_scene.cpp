@@ -22,9 +22,9 @@ OccHandle<Graphic3d_GraphicDriver> graphicsCreateDriver();
 
 namespace {
 
-static OccHandle<V3d_Viewer> createOccViewer()
+static OccHandle<V3d_Viewer> createOccViewer(const OccHandle<Graphic3d_GraphicDriver>& driver)
 {
-    auto viewer = makeOccHandle<V3d_Viewer>(graphicsCreateDriver());
+    auto viewer = makeOccHandle<V3d_Viewer>(driver.IsNull() ? graphicsCreateDriver() : driver);
     viewer->SetDefaultViewSize(1000.);
     viewer->SetDefaultViewProj(V3d_XposYnegZpos);
     viewer->SetComputedMode(true);
@@ -92,10 +92,10 @@ public:
     SelectionMode m_selectionMode = SelectionMode::Single;
 };
 
-GraphicsScene::GraphicsScene()
+GraphicsScene::GraphicsScene(const OccHandle<Graphic3d_GraphicDriver>& driver)
     : d(new Private)
 {
-    d->m_aisContext = makeOccHandle<InteractiveContext>(createOccViewer());
+    d->m_aisContext = makeOccHandle<InteractiveContext>(createOccViewer(driver));
 }
 
 GraphicsScene::~GraphicsScene()

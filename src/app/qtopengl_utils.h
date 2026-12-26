@@ -19,8 +19,7 @@ class OpenGl_Context;
 namespace Vexo::QtOpenGlUtils {
 
 // Perform global Qt platform setup - to be called before QCoreApplication creation
-// Defines platform plugin to load(eg xcb on Linux) and graphic driver(eg desktop OpenGL with
-// desired profile/surface).
+// On Linux let Qt select the platform plugin before choosing an OCCT viewport.
 void platformSetup(int argc, char* argv[]);
 
 // Define default Qt surface format for GL context
@@ -28,9 +27,6 @@ QSurfaceFormat surfaceFormat(QSurfaceFormat::OpenGLContextProfile profile, bool 
 
 // OpenCascade GL caps from Qt surface format
 void setCapsFromSurfaceFormat(OpenGl_Caps& caps, const QSurfaceFormat& format);
-
-
-#if OCC_VERSION_HEX >= 0x070600
 
 // Return active native window bound to OpenGL context
 Aspect_Drawable glNativeWindow(Aspect_Drawable nativeWin);
@@ -49,8 +45,6 @@ bool initializeGlWindow(
 );
 
 // Wrap FBO created by QOpenGLFramebufferObject to OpenCascade viewe target
-bool initializeGlFramebufferObject(const OccHandle<V3d_View>& view);
-
-#endif // OCC_VERSION_HEX >= 0x070600
+bool initializeGlFramebufferObject(const OccHandle<V3d_View>& view, double pixelRatio);
 
 } // namespace Vexo::QtOpenGlUtils

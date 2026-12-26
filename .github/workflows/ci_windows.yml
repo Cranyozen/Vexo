@@ -9,9 +9,9 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
-    name: build-win-msvc-occt7.9.0-assimp6.0.5
+    name: build-win-msvc-occt7.9.3-assimp6.0.5
     env:
-      occ_version: '7.9.0'
+      occ_version: '7.9.3'
       assimp_version: '6.0.5'
 
     steps:
@@ -54,7 +54,7 @@ jobs:
       uses: carlosperate/download-file-action@v2
       with:
         file-url: 'https://www.fougue.pro/share/bin/OpenCASCADE-${{env.occ_version}}-vc14-64.zip'
-        sha256: e3ec8adea37dd519d6580e3dd1288625c2b0dccbd811c9348c4b138ff9938d32
+        sha256: 37e6ed3d71557f877747de51274511dfb20a4843930e7109d1dfe26c4a83b148
 
     - name: Extract OpenCascade
       run: 7z x OpenCASCADE-${{env.occ_version}}-vc14-64.zip
@@ -83,11 +83,11 @@ jobs:
     - name: Configure Compiler
       uses: ilammy/msvc-dev-cmd@v1
 
-    - name: Get matching TKService sources (OCCT 7.9.0)
+    - name: Get matching TKService sources (OCCT 7.9.3)
       uses: actions/checkout@v7
       with:
         repository: Open-Cascade-SAS/OCCT
-        ref: 858dd02fed80c8ca68cf1d70a6e03ecf97f849ca
+        ref: a016080bf6738d6aeae020badee4e888ad1540a5
         path: build-occt-src
         sparse-checkout: |
           src/TKService

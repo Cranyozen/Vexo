@@ -256,7 +256,7 @@ cmake --list-presets
 
 ```powershell
 $packages = @{
-    'OpenCASCADE-7.9.0-vc14-64.zip' = 'e3ec8adea37dd519d6580e3dd1288625c2b0dccbd811c9348c4b138ff9938d32'
+    'OpenCASCADE-7.9.3-vc14-64.zip' = '37e6ed3d71557f877747de51274511dfb20a4843930e7109d1dfe26c4a83b148'
     'assimp-6.0.5.zip' = '7f4fbcbbc9d04d88a790e12bde60c4ffe1f46dd6c40cec8ce8b36f80c11e175a'
 }
 New-Item -ItemType Directory -Force deps | Out-Null
@@ -275,7 +275,7 @@ foreach ($name in $packages.Keys) {
 [windows-ci 预设](CMakePresets.json) 统一指定 x64、Release、Assimp、测试和运行库复制选项。只需指定本机 SDK 路径。OpenCascade 指向含 `env.bat` 的目录，Assimp 指向含 `assimpConfig.cmake` 的目录。
 
 ```powershell
-$occ = "$PWD/deps/OpenCASCADE-7.9.0-vc14-64/opencascade-7.9.0"
+$occ = "$PWD/deps/OpenCASCADE-7.9.3-vc14-64/opencascade-7.9.3"
 $assimp = "$PWD/deps/assimp-6.0.5/lib/cmake/assimp-6.0"
 Get-Item "$occ/env.bat", "$assimp/assimpConfig.cmake" -ErrorAction Stop
 cmake --preset windows-ci "-DOpenCASCADE_DIR=$occ" "-Dassimp_DIR=$assimp"
@@ -305,24 +305,29 @@ if ($LASTEXITCODE -or !(Get-Item build/check.stl).Length) { throw 'STEP 转换�
 
 #### 1. 安装 Ubuntu 依赖
 
-以下命令对应 [Linux CI](.github/workflows/ci_desktop.yml) 的 Ubuntu 26.04 x64 和 ARM64，使用系统提供的 Qt 6、OpenCascade、TBB 和 Assimp 开发包。两种架构均在目标系统上原生编译。其他发行版需按包管理器调整软件包名。
+以下命令对应 [Linux CI](.github/workflows/ci_desktop.yml) 的 Ubuntu 26.04 x64 和 ARM64，使用系统提供的 Qt 6 和 Assimp，并从官方源码构建 OpenCascade 7.9.3。两种架构均在目标系统上原生编译。其他发行版需按包管理器调整软件包名。
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential git cmake pkg-config \
+sudo apt-get install -y build-essential git cmake ninja-build pkg-config curl \
   qt6-base-dev qt6-base-private-dev qt6-svg-dev qt6-svg-plugins \
-  libqt6opengl6-dev libxcb-cursor0 libocct-data-exchange-dev \
-  libocct-draw-dev occt-misc libtbb-dev libxi-dev libassimp-dev \
-  xvfb xauth locales
+  libqt6opengl6-dev libqt6waylandclient6 libqt6wlshellintegration6 \
+  libegl-dev libopengl-dev libxcb-cursor0 libfontconfig-dev \
+  libfreetype-dev libfreeimage-dev rapidjson-dev libassimp-dev \
+  xvfb xauth libgl1-mesa-dri locales
 sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15
 ```
 
-`localedef` 生成测试所需的法语区域设置，不改变默认语言。制作 DEB 和 AppImage 时另装 `dpkg-dev` 和 `squashfs-tools`。Ubuntu 24.04 自带的 OpenCascade 7.6.3 低于 7.7，配置时会禁用 VRML 读取。
+`localedef` 生成测试所需的法语区域设置，不改变默认语言。制作 DEB 和 AppImage 时另装 `dpkg-dev`、`patchelf` 和 `squashfs-tools`。
 
-#### 2. 配置并编译
+#### 2. 构建 OCCT 和 Vexo
+
+以下脚本下载并校验 OCCT 7.9.3 官方源码，以 `USE_XLIB=OFF` 和 `USE_OPENGL=ON` 构建桌面 EGL 版本。默认安装到仓库下的 `deps/occt`，仅首次构建需要执行。离线时可设置 `OCCT_SOURCE` 指向同版本的源码目录。已有 EGL 版 OCCT 7.9.3 时可以跳过脚本，将 `OpenCASCADE_DIR` 指向其 CMake 配置目录。
 
 ```bash
+CMAKE_BUILD_PARALLEL_LEVEL=4 bash scripts/build-occt-linux.sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DOpenCASCADE_DIR="$PWD/deps/occt/lib/cmake/opencascade" \
   -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=ON \
   -DVexo_BuildApp=ON -DVexo_BuildConvCli=ON \
   -DVexo_BuildPluginAssimp=ON -DCMAKE_REQUIRE_FIND_PACKAGE_assimp=ON \
@@ -346,6 +351,22 @@ test -s build/check.stl && ls -lh build/check.stl
 ./build/vexo tests/inputs/cube.step
 ```
 
+#### 原生 Wayland 渲染
+
+Linux 构建要求 OCCT 7.9.3 使用桌面 EGL。Vexo 直接链接官方 `TKOpenGl`，CMake 检测到启用了 `USE_XLIB` 的 GLX 版 OCCT 时会停止配置。请使用上面的脚本构建，并将 `OpenCASCADE_DIR` 指向新的 SDK。
+
+在 Wayland 下，Qt 与 OCCT 共用 EGL 上下文，直接绘制到 `QOpenGLWidget` 的帧缓冲区，无需 XWayland 或 `DISPLAY`。缩略图和命令行图片导出使用独立的无窗口 EGL 上下文。
+
+在 X11 桌面上仍可用 `-platform xcb` 启动，渲染同样使用 EGL。系统 Qt 和 OpenGL 库可能间接链接 `libX11`、`libxcb` 或 `libGLX`。这些客户端库可以在未运行 XWayland 的环境中加载。
+
+在 Wayland 会话中可以取消 X11 显示变量进行验证。
+
+```bash
+env -u DISPLAY QT_QPA_PLATFORM=wayland ./build/vexo tests/inputs/cube.step
+env -u DISPLAY QT_QPA_PLATFORM=wayland ctest --test-dir build --output-on-failure
+env -u DISPLAY -u WAYLAND_DISPLAY ./build/vexo-conv --no-progress tests/inputs/cube.step -e build/cube.png
+```
+
 无桌面的服务器可以只运行测试和转换命令。WSL 中交互查看模型需要可用的图形显示环境，例如 WSLg。
 
 ### 增量构建与排错
@@ -361,7 +382,7 @@ test -s build/check.stl && ls -lh build/check.stl
 - **提示生成器或源码目录不匹配**。关闭正在运行的查看器，将旧 `build/` 改名备份，再从配置步骤开始。`--clean-first` 会保留 CMake 缓存。
 - **找不到 Qt 或加载了错误版本**。核对 Windows 的 `Get-Command qmake`、`qmake -v` 和 `CMAKE_PREFIX_PATH`。Linux 检查开发包是否已安装。拓竹跨文件 3MF 和 ZPAC 需要与 Qt 版本匹配的私有头文件，检查配置日志中的 `Bambu 3MF and ZPAC support`。
 - **Windows 缺少 DLL**。先构建全部目标，让查看器的构建后步骤复制依赖。确认 SDK 与程序均为 x64，并检查 Qt 的 `bin` 是否在当前终端的 `PATH` 中。
-- **Linux 提示无法连接显示器或加载 xcb**。检查 `libxcb-cursor0`、`xauth`、`xvfb` 是否已安装。无桌面测试使用上面的 `xvfb-run` 命令。
+- **Linux 提示无法连接显示器**。Wayland 桌面请检查 Qt Wayland 插件和 `WAYLAND_DISPLAY`，并确认没有强制设置 `QT_QPA_PLATFORM=xcb`。X11 桌面请检查 `DISPLAY` 和 `libxcb-cursor0`。无桌面运行测试可安装 `xauth` 和 `xvfb`，使用上面的 `xvfb-run` 命令。
 - **编译时内存不足**。将 `--parallel 4` 改为 `--parallel 2` 或 `--parallel 1`。
 
 macOS 的 Qt 6、Homebrew 依赖、编译和打包步骤见 [桌面 CI](.github/workflows/ci_desktop.yml)。各平台任务说明见 [CI 说明](.github/CI_OVERVIEW.md)。
@@ -370,8 +391,8 @@ macOS 的 Qt 6、Homebrew 依赖、编译和打包步骤见 [桌面 CI](.github/
 
 | 环境 | 主要工具链 | 产物 |
 | --- | --- | --- |
-| Windows CI | MSVC x64、Qt 6.8.3、OpenCascade 7.9.0、Assimp 6.0.5 | 发布目录与 `-Release-Installer.exe` 安装程序 |
-| Ubuntu 26.04 CI | x64 与 ARM64、Qt 6、OpenCascade、Assimp | `.deb` 与 AppImage |
+| Windows CI | MSVC x64、Qt 6.8.3、OpenCascade 7.9.3、Assimp 6.0.5 | 发布目录与 `-Release-Installer.exe` 安装程序 |
+| Ubuntu 26.04 CI | x64 与 ARM64、Qt 6、OpenCascade 7.9.3 EGL、Assimp | `.deb` 与 AppImage |
 | macOS CI | ARM64、Qt 6、OpenCascade 7.9.3、Assimp | `vexo.app` ZIP，ad hoc 签名，未公证 |
 
 Actions 上传的产物遵循 `Vexo-<版本>-<哈希>-<平台>[-Release][-others]`：`<版本>` 取自 `CMakeLists.txt`（如 `0.0.1`），`<哈希>` 为 7 位提交哈希，Release 构建带 `-Release`；安装程序、AppImage 等附加产物再追加 `-Installer`、`-AppImage` 等后缀（`<平台>` 为 `Windows-x64`、`ubuntu-26.04-x64`、`ubuntu-26.04-arm64`、`macos-arm64` 之一）。例如 `Vexo-0.0.1-642c4c4-Windows-x64-Release`、`Vexo-0.0.1-642c4c4-Windows-x64-Release-Installer`、`Vexo-0.0.1-642c4c4-ubuntu-26.04-x64-Release-AppImage`。
@@ -424,7 +445,7 @@ Windows CI 产物 `Vexo-<版本>-<哈希>-Windows-x64-Release-Installer` 提供 
 
 ## 精简发布包
 
-三端 Release 默认启用体积优化及编译器支持的链接时优化，可通过 `-DVexo_OptimizeSize=OFF` 关闭。Linux 的 DEB 使用系统依赖与 XZ 压缩，macOS 在签名前移除本地符号。Windows CI 使用对应版本的 OCCT 源码重新编译 TKService，保留 FreeImage 与 FreeType，关闭视频及 VR 支持。
+三端 Release 默认启用体积优化及编译器支持的链接时优化，可通过 `-DVexo_OptimizeSize=OFF` 关闭。Linux 的 DEB 和 AppImage 随包提供 OCCT 7.9.3 EGL 运行库，DEB 使用 XZ 压缩，macOS 在签名前移除本地符号。Windows CI 使用对应版本的 OCCT 源码重新编译 TKService，保留 FreeImage 与 FreeType，关闭视频及 VR 支持。
 
 按 Windows CI 准备好 `build/deploy/` 后，在 Visual Studio x64 开发者 PowerShell 中运行以下命令。将 `$third` 指向包含 `freeimage-*/` 与 `freetype-*/` 的 SDK 目录，并确保 `deps/occt/src`、头文件、导入库及运行库属于同一 OCCT 版本。
 
@@ -446,16 +467,16 @@ Windows CI 在发布目录中验证程序启动与 STEP 转换，随后直接上
 
 ### Windows Qt 6 静态精简版
 
-Windows 精简版与 `.github/workflows/ci_windows.yml` 使用相同的 Qt 6.8.3、OCCT 7.9.0 与 Assimp 6.0.5。CI 使用动态 Qt，精简版单独编译静态 Qt，保留桌面 OpenGL、Windows 平台、SVG 图标及 ZIP 私有接口。Qt Network、SQL、打印及部分控件已关闭。构建时脚本会检查 Qt 版本与 Windows CI 是否一致。
+Windows 精简版与 `.github/workflows/ci_windows.yml` 使用相同的 Qt 6.8.3、OCCT 7.9.3 与 Assimp 6.0.5。CI 使用动态 Qt，精简版单独编译静态 Qt，保留桌面 OpenGL、Windows 平台、SVG 图标及 ZIP 私有接口。Qt Network、SQL、打印及部分控件已关闭。构建时脚本会检查 Qt 版本与 Windows CI 是否一致。
 
 在 x64 Visual Studio 开发者 PowerShell 中准备 CMake、Ninja、7-Zip、Python 3.8+、原始 `dist/runtime` 及以下源码。请在仓库根目录运行。
 
 - 将 Qt 6.8.3 的 qtbase、qtsvg 源码 ZIP 解压至 `out/q6`。首次构建需添加 `-BuildQt`，默认 SDK 生成于 `out/q6/sdk`。后续可省略该开关，或通过 `-StaticQt` 指定已构建的 SDK。
-- 使用 Windows CI 的 OCCT SDK 与完整源码，源码提交为 `858dd02fed80c8ca68cf1d70a6e03ecf97f849ca`，默认解压至 `out/q6/OCCT-858dd02fed80c8ca68cf1d70a6e03ecf97f849ca`，可通过 `-OcctSource` 覆盖。SDK 中的 `opencascade-7.9.0` 与 `3rdparty-vc14-64` 应位于同一目录。
+- 使用 Windows CI 的 OCCT SDK 与完整源码，源码提交为 `a016080bf6738d6aeae020badee4e888ad1540a5`，默认解压至 `out/q6/OCCT-a016080bf6738d6aeae020badee4e888ad1540a5`，可通过 `-OcctSource` 覆盖。SDK 中的 `opencascade-7.9.3` 与 `3rdparty-vc14-64` 应位于同一目录。
 - 将 Assimp 6.0.5 源码解压至 `out/assimp-6.0.5`。传入 `-AssimpSource` 时仅编译项目使用的九个导入器，包括 ZPAC 内部的 OBJ；省略时使用 `deps/assimp-6.0.5` 的动态库。
 
 ```powershell
-$third = "$PWD/OpenCASCADE-7.9.0-vc14-64/3rdparty-vc14-64"
+$third = "$PWD/OpenCASCADE-7.9.3-vc14-64/3rdparty-vc14-64"
 .\scripts\windows-local\build-compact.ps1 -BuildQt -ThirdParty $third -AssimpSource out/assimp-6.0.5 -Destination out/Vexo-Qt683 -TestImages
 .\scripts\windows-local\test-formats.ps1 -Exe out/Vexo-Qt683/vexo.exe
 ```

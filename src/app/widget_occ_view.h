@@ -12,9 +12,7 @@
 #include <V3d_View.hxx>
 
 #include <QtWidgets/QWidget>
-#if OCC_VERSION_HEX >= 0x070600
-#  include <QOpenGLWidget> // WARNING Qt5 <QtWidgets/...> / Qt6 <QtOpenGLWidgets/...>
-#endif
+#include <QOpenGLWidget>
 
 #include <functional>
 
@@ -43,6 +41,12 @@ public:
     static IWidgetOccView* create(const OccHandle<V3d_View>& view, QWidget* parent = nullptr);
 
 protected:
+    void enableMsaa4x()
+    {
+        if (m_view->Viewer()->Driver()->InquireLimit(Graphic3d_TypeOfLimit_MaxMsaa) >= 4)
+            m_view->ChangeRenderingParams().NbMsaaSamples = 4;
+    }
+
     void runPaintCallback()
     {
         if (!m_onPaint)
@@ -55,11 +59,13 @@ protected:
     explicit IWidgetOccView(const OccHandle<V3d_View>& view) : m_view(view) {}
 
 private:
+    static IWidgetOccView* createFallback(const OccHandle<V3d_View>& view, QWidget* parent);
+    static Creator& creator();
+
     std::function<void(V3d_View&)> m_onPaint;
     OccHandle<V3d_View> m_view;
 };
 
-#if OCC_VERSION_HEX >= 0x070600
 // Provides OpenCascade view that reuses OpenGL context created by QOpenGLWidget
 // Widgets on top will be blended by Qt naturally
 // Integration of OpenCascade 7.6 with QOpenGLWidget allows widgets with translucid background to be
@@ -81,9 +87,12 @@ protected:
     // -- QOpenGLWidget
     void initializeGL() override;
     void paintGL() override;
-};
-#endif
 
+private:
+    bool m_glReady = false;
+};
+
+#ifndef VEXO_USE_EGL
 // Fallback using traditional QWidget wrapper, no translucid background support
 class QWidgetOccView : public QWidget, public IWidgetOccView {
 public:
@@ -93,9 +102,6 @@ public:
     QWidget* widget() override { return this; }
     bool supportsWidgetOpacity() const override { return false; }
 
-    static QWidgetOccView* create(const OccHandle<V3d_View>& view, QWidget* parent);
-    static OccHandle<Graphic3d_GraphicDriver> createCompatibleGraphicsDriver();
-
 protected:
     // -- QWidget
     void showEvent(QShowEvent* event) override;
@@ -103,5 +109,6 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     QPaintEngine* paintEngine() const override { return nullptr; }
 };
+#endif
 
 } // namespace Vexo

@@ -12,7 +12,6 @@
 #include <AIS_InteractiveObject.hxx>
 #include <AIS_ConnectedInteractive.hxx>
 #include <AIS_Shape.hxx>
-#include <Aspect_DisplayConnection.hxx>
 #include <Aspect_Grid.hxx>
 #include <Aspect_Window.hxx>
 #include <Bnd_Box.hxx>
@@ -30,7 +29,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <cstdlib>
 
 namespace Vexo {
 
@@ -261,15 +259,6 @@ Graphic3d_Vec2i GraphicsUtils::AspectWindow_size(const OccHandle<Aspect_Window>&
     Graphic3d_Vec2i size;
     wnd->Size(size.x(), size.y());
     return size;
-}
-
-OccHandle<Aspect_DisplayConnection> GraphicsUtils::AspectDisplayConnection_create()
-{
-#if (!defined(VEXO_OS_WINDOWS) && (!defined(VEXO_OS_MAC) || defined(MACOSX_USE_GLX)))
-    return new Aspect_DisplayConnection(std::getenv("DISPLAY"));
-#else
-    return new Aspect_DisplayConnection;
-#endif
 }
 
 void GraphicsUtils::Gfx3dClipPlane_setCappingHatch(

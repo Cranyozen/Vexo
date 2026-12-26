@@ -21,6 +21,10 @@ private slots:
     void RefreshSelectionHighlight_test();
     void RecentThumbnailRefresh_test();
     void ThumbnailFraming_test();
+#ifdef VEXO_USE_EGL
+    void EglViewport_test();
+    void OffscreenViewport_test();
+#endif
     void initTestCase();
     void cleanupTestCase();
 

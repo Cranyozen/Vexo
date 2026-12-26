@@ -36,11 +36,13 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QStyleFactory>
 
+#include <Standard_Failure.hxx>
 #include <Standard_Version.hxx>
 
 #include <QtGui/QOpenGLContext>
 #include <QtGui/QWindow>
 
+#include <stdexcept>
 #include <thread>
 
 namespace Vexo {
@@ -147,30 +149,38 @@ QString toUnicodeHexa(const QChar& ch)
 
 } // namespace
 
-static void dumpOpenGlInfo(QTextStream& str)
+static Internal::OccOpenGlInfos queryOpenGlInfo()
 {
     QOpenGLContext qtContext;
-    if (!qtContext.create()) {
-        str << "Unable to create QOpenGLContext object" << '\n';
-        return;
-    }
+    if (!qtContext.create())
+        throw std::runtime_error("Unable to create QOpenGLContext object");
 
     QWindow window;
     window.setSurfaceType(QSurface::OpenGLSurface);
+    window.setFormat(qtContext.format());
+    window.resize(1, 1);
     window.create();
-    qtContext.makeCurrent(&window);
+    if (!qtContext.makeCurrent(&window))
+        throw std::runtime_error("Unable to activate QOpenGLContext");
 
+    return Internal::getOccOpenGlInfos();
+}
+
+static void dumpOpenGlInfo(QTextStream& str)
+{
     try {
-        auto infos = Internal::getOccOpenGlInfos();
+        auto infos = queryOpenGlInfo();
         for (const auto& [key, value] : infos) {
             str << indent << key << ": ";
             std::visit([&](const auto& arg) { str << arg; }, value);
             str << '\n';
         }
     }
+    catch (const Standard_Failure& error) {
+        str << error.GetMessageString() << '\n';
+    }
     catch (const std::exception& error) {
         str << error.what() << '\n';
-        return;
     }
 }
 

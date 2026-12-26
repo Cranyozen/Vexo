@@ -19,9 +19,6 @@ jobs:
     if: vars.SONAR_PROJECT_KEY != '' && vars.SONAR_ORGANIZATION != ''
     runs-on: ubuntu-latest
 
-    env:
-      OCCT_VERSION: 7.9.3
-
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,7 +30,7 @@ jobs:
           # Qt6
           sudo apt-get -y install qt6-base-dev qt6-svg-dev libxcb-cursor0
           # OpenCasacade
-          sudo apt-get -y install libfreetype-dev  libfreeimage-dev  rapidjson-dev  tcl-dev  tk-dev
+          sudo apt-get -y install libfreetype-dev libfontconfig-dev libfreeimage-dev rapidjson-dev libegl-dev libopengl-dev ninja-build
           # Assimp
           sudo apt-get -y install libassimp-dev
           # Sonar
@@ -43,25 +40,12 @@ jobs:
         id: cache-occt
         uses: actions/cache@v5
         with:
-          path: /opt/occt
-          key: occt-${{ env.OCCT_VERSION }}-ubuntu
+          path: deps/occt
+          key: occt-sonar-ubuntu-${{ hashFiles('scripts/build-occt-linux.sh') }}
 
       - name: Build OpenCascade(if not cached)
         if: steps.cache-occt.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 --branch V${OCCT_VERSION//./_} \
-            https://github.com/Open-Cascade-SAS/OCCT.git /tmp/occt
-          cmake -S /tmp/occt -B /tmp/occt-build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/opt/occt \
-            -DBUILD_LIBRARY_TYPE=Shared \
-            -DBUILD_DOC_Overview=OFF \
-            -DBUILD_MODULE_Draw=OFF \
-            -DUSE_FREEIMAGE=ON \
-            -DUSE_FREETYPE=ON \
-            -DUSE_RAPIDJSON=ON
-          cmake --build /tmp/occt-build --parallel $(nproc) --target install --config Release
-          rm -rf /tmp/occt*
+        run: bash scripts/build-occt-linux.sh
 
       - name: Configure Vexo build
         run: |
@@ -70,7 +54,7 @@ jobs:
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DVexo_BuildTests=ON \
             -DVexo_BuildPluginAssimp=ON \
-            -DOpenCASCADE_DIR=/opt/occt/lib/cmake/opencascade
+            -DOpenCASCADE_DIR="$PWD/deps/occt/lib/cmake/opencascade"
 
       - name: Build Vexo(instrumented)
         run: |

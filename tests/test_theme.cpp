@@ -14,6 +14,13 @@
 
 #include "../src/app/app_module.h"
 #include "../src/app/theme.h"
+#ifdef VEXO_USE_EGL
+#  include "../src/app/qtopengl_utils.h"
+#  include "../src/app/widget_occ_view.h"
+#  include "../src/app/widget_occ_view_controller.h"
+#  include <EGL/egl.h>
+#  include <QtWidgets/QStackedWidget>
+#endif
 #include "../src/app/recent_thumbnail_refresher.h"
 #include "../src/qtcommon/filepath_conv.h"
 #include <gsl/util>
@@ -37,6 +44,7 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace Vexo {
 
@@ -59,6 +67,9 @@ Theme* vexoTheme()
 void TestTheme::initTestCase()
 {
     int argc = 0;
+#ifdef VEXO_USE_EGL
+    QtOpenGlUtils::platformSetup(argc, nullptr);
+#endif
     m_app = new QApplication(argc, nullptr);
 }
 
@@ -131,6 +142,12 @@ void TestTheme::SwitchTheme_test()
         qInfo() << key << "setup ms" << setupMs << "icons ms" << timer.elapsed();
         QCOMPARE(action.icon().cacheKey(), g_activeTheme->interfaceIcon(path, true).cacheKey());
         QCOMPARE(fileIcon.pixmap(16, 16).toImage(), g_activeTheme->icon(Theme::Icon::File).pixmap(16, 16).toImage());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        for (qreal dpr : { 1.25, 1.5, 2.0 }) {
+            QCOMPARE(fileIcon.pixmap(QSize(16, 16), dpr).toImage(),
+                     g_activeTheme->icon(Theme::Icon::File).pixmap(QSize(16, 16), dpr).toImage());
+        }
+#endif
         QCOMPARE(button.icon().cacheKey(), g_activeTheme->icon(Theme::Icon::Reload).cacheKey());
         QCOMPARE(qApp->palette().window().color().lightness() < 128, g_activeTheme->isDark());
         QCOMPARE(g_activeTheme->color(Theme::Color::Graphic3d_AspectFillArea),
@@ -256,6 +273,100 @@ void TestTheme::RefreshSelectionHighlight_test()
     QVERIFY(second->GlobalSelOwner()->IsSelected());
     QCOMPARE(changes, 0);
 }
+
+#ifdef VEXO_USE_EGL
+void TestTheme::EglViewport_test()
+{
+    if (QGuiApplication::platformName() == "offscreen")
+        QSKIP("QOpenGLWidget requires a windowing platform");
+
+    std::vector<OccHandle<V3d_Viewer>> viewers; // V3d_View keeps a non-owning viewer pointer.
+    QStackedWidget tabs;
+    auto createTab = [&] {
+        auto driver = QOpenGLWidgetOccView::createCompatibleGraphicsDriver();
+        auto viewer = makeOccHandle<V3d_Viewer>(driver);
+        viewers.push_back(viewer);
+        auto widget = new QOpenGLWidgetOccView(viewer->CreateView());
+        tabs.addWidget(widget);
+        return widget;
+    };
+    auto first = createTab();
+    tabs.resize(320, 180);
+    tabs.show();
+    QTRY_VERIFY(first->isValid());
+    auto second = createTab();
+    for (auto widget : { first, second, first }) {
+        tabs.setCurrentWidget(widget);
+        QTRY_VERIFY(widget->isValid());
+        const auto& view = widget->v3dView();
+        QVERIFY(view->Viewer()->Driver()->GetDisplayConnection().IsNull());
+        QVERIFY(view->Window());
+        widget->makeCurrent();
+        QVERIFY(eglGetCurrentDisplay() != EGL_NO_DISPLAY);
+        QVERIFY(eglGetCurrentContext() != EGL_NO_CONTEXT);
+        const auto context = QtOpenGlUtils::glContext(view);
+        QCOMPARE(context->RenderingContext(), eglGetCurrentContext());
+        const bool blue = widget == first;
+        view->SetBackgroundColor(blue ? Quantity_NOC_BLUE1 : Quantity_NOC_RED);
+        for (const QSize size : { QSize(320, 180), QSize(210, 300) }) {
+            tabs.resize(size);
+            const auto image = widget->grabFramebuffer();
+            QCOMPARE(image.size(), widget->size() * widget->devicePixelRatioF());
+            QCOMPARE(image.pixelColor(image.rect().center()), QColor(blue ? Qt::blue : Qt::red));
+            QCOMPARE(view->Window()->DevicePixelRatio(), widget->devicePixelRatioF());
+            QVERIFY(QtOpenGlUtils::glContext(view) == context);
+        }
+    }
+    // Moving a viewport to another top-level window changes its native surface.
+    QStackedWidget detached;
+    detached.addWidget(first);
+    detached.resize(260, 190);
+    detached.show();
+    QTRY_VERIFY(first->isValid());
+    const auto image = first->grabFramebuffer();
+    QCOMPARE(image.pixelColor(image.rect().center()), QColor(Qt::blue));
+    QCOMPARE(first->v3dView()->Window()->NativeHandle(), Aspect_Drawable(first->effectiveWinId()));
+    first->v3dView()->Remove();
+    second->v3dView()->Remove();
+}
+
+void TestTheme::OffscreenViewport_test()
+{
+    GraphicsScene scene;
+    auto view = scene.createV3dView();
+    QVERIFY(view->Viewer()->Driver()->GetDisplayConnection().IsNull());
+    std::unique_ptr<IWidgetOccView> viewport(IWidgetOccView::create(view));
+    auto widget = viewport->widget();
+    view->SetBackgroundColor(Quantity_NOC_BLUE1);
+    auto box = makeOccHandle<AIS_Shape>(BRepPrimAPI_MakeBox(1, 1, 1).Shape());
+    box->SetDisplayMode(AIS_Shaded);
+    scene.addObject(box);
+    for (const QSize size : { QSize(320, 200), QSize(180, 260) }) {
+        widget->resize(size);
+        viewport->onNextPaint([](V3d_View& v) { v.FitAll(0.2, false); });
+        const auto image = widget->grab().toImage();
+        QVERIFY(view->Window());
+        QVERIFY(view->Window()->IsVirtual());
+        QVERIFY(!view->Window()->NativeHandle());
+        int width, height;
+        view->Window()->Size(width, height);
+        QCOMPARE(QSize(width, height), size * widget->devicePixelRatioF());
+        QCOMPARE(view->Window()->DevicePixelRatio(), widget->devicePixelRatioF());
+        QCOMPARE(image.pixelColor(0, 0), QColor(Qt::blue));
+        QVERIFY(image.pixelColor(image.rect().center()) != QColor(Qt::blue));
+    }
+    // Wayland has no reliable global pointer position. Only the event's
+    // fractional widget coordinates should affect picking.
+    WidgetOccViewController controller(viewport.get());
+    QPoint picked;
+    controller.signalMouseMoved.connectSlot([&](int x, int y) { picked = QPoint(x, y); });
+    const QPointF local(23.4, 30.7);
+    QMouseEvent move(QEvent::MouseMove, local, QPointF(500, 500), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(widget, &move);
+    QCOMPARE(picked, (local * widget->devicePixelRatioF()).toPoint());
+    view->Remove();
+}
+#endif
 
 void TestTheme::ThumbnailFraming_test()
 {

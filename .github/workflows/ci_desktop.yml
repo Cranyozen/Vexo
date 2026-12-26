@@ -57,10 +57,23 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qt6-base-dev qt6-base-private-dev qt6-svg-dev \
-            libqt6opengl6-dev libxcb-cursor0 libocct-data-exchange-dev \
-            libocct-draw-dev occt-misc libtbb-dev libxi-dev libassimp-dev \
-            xvfb xauth locales dpkg-dev qt6-svg-plugins squashfs-tools
+            libqt6opengl6-dev libqt6waylandclient6 libqt6wlshellintegration6 \
+            libegl-dev libopengl-dev libxcb-cursor0 ninja-build patchelf \
+            libfreetype-dev libfontconfig-dev libfreeimage-dev rapidjson-dev libassimp-dev \
+            xvfb xauth weston libgl1-mesa-dri locales dpkg-dev qt6-svg-plugins squashfs-tools
           sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15
+
+      - name: Cache OpenCascade EGL
+        if: runner.os == 'Linux'
+        id: occt
+        uses: actions/cache@v5
+        with:
+          path: deps/occt
+          key: occt-${{ matrix.platform }}-${{ hashFiles('scripts/build-occt-linux.sh') }}
+
+      - name: Build OpenCascade EGL
+        if: runner.os == 'Linux' && steps.occt.outputs.cache-hit != 'true'
+        run: bash scripts/build-occt-linux.sh
 
       - name: Install macOS Qt SDK
         if: runner.os == 'macOS'
@@ -89,6 +102,9 @@ jobs:
 
       - name: Build GUI, converter and tests
         run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export CMAKE_PREFIX_PATH="$PWD/deps/occt"
+          fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=ON \
             -DVexo_BuildApp=ON -DVexo_BuildConvCli=ON \
@@ -109,14 +125,42 @@ jobs:
           fi
           "${display[@]}" ctest --test-dir build --output-on-failure --no-tests=error
 
+      - name: Test native Wayland rendering without XWayland
+        if: runner.os == 'Linux'
+        run: |
+          unset DISPLAY
+          export XDG_RUNTIME_DIR="$(mktemp -d)" WAYLAND_DISPLAY=wayland-vexo
+          weston -B headless --renderer=pixman --shell=kiosk-shell.so \
+            --no-config --idle-time=0 --socket="$WAYLAND_DISPLAY" &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true; wait "$compositor" || true' EXIT
+          for retry in {1..100}; do
+            [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break
+            kill -0 "$compositor"
+            sleep 0.1
+          done
+          export QT_QPA_PLATFORM=wayland LIBGL_ALWAYS_SOFTWARE=1
+          ctest --test-dir build --timeout 120 --output-on-failure --no-tests=error
+
       - name: Package Ubuntu application
         if: runner.os == 'Linux'
         run: |
           install -Dm755 build/vexo build/vexo-conv -t pkg/usr/bin
-          strip --strip-unneeded pkg/usr/bin/vexo pkg/usr/bin/vexo-conv
+          # Bundle only the OCCT toolkits used by the two executables.
+          mkdir -p pkg/usr/lib/vexo pkg/usr/share/vexo debian
+          ldd build/vexo build/vexo-conv | awk '/libTK.* => / {print $3}' | sort -u |
+          while read -r lib; do
+            [[ "$lib" -ef "deps/occt/lib/${lib##*/}" ]]
+            install -m755 "$lib" pkg/usr/lib/vexo/
+            echo "${lib##*/}" | sed 's/[.]so[.]/ /; s/$/ vexo/'
+          done > debian/shlibs.local
+          patchelf --set-rpath '$ORIGIN/../lib/vexo' pkg/usr/bin/vexo pkg/usr/bin/vexo-conv
+          cp -a deps/occt/share/opencascade/resources pkg/usr/share/vexo/occt
+          install -Dm644 deps/occt/share/doc/opencascade/*.txt -t pkg/usr/share/doc/vexo
+          strip --strip-unneeded pkg/usr/bin/vexo pkg/usr/bin/vexo-conv pkg/usr/lib/vexo/*.so.*
           install -Dm644 images/appicon_256.png pkg/usr/share/icons/hicolor/256x256/apps/vexo.png
           install -Dm644 LICENSE.txt pkg/usr/share/doc/vexo/copyright
-          mkdir -p pkg/usr/share/applications pkg/DEBIAN debian
+          mkdir -p pkg/usr/share/applications pkg/DEBIAN
           cat > pkg/usr/share/applications/vexo.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
@@ -127,14 +171,14 @@ jobs:
           EOF
           # dpkg-shlibdeps needs a Debian source tree to resolve linked libraries.
           printf 'Source: vexo\n\nPackage: vexo\nArchitecture: any\n' > debian/control
-          deps=$(dpkg-shlibdeps -O pkg/usr/bin/vexo pkg/usr/bin/vexo-conv)
+          deps=$(dpkg-shlibdeps -O -xvexo -lpkg/usr/lib/vexo pkg/usr/bin/vexo pkg/usr/bin/vexo-conv pkg/usr/lib/vexo/*.so.*)
           version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt)
           cat > pkg/DEBIAN/control <<EOF
           Package: vexo
           Version: ${version:?}+${GITHUB_RUN_NUMBER}
           Architecture: $(dpkg --print-architecture)
           Maintainer: Vexo <Cranyozen@users.noreply.github.com>
-          Depends: ${deps#shlibs:Depends=}, qt6-qpa-plugins, qt6-svg-plugins, libxcb-cursor0, occt-misc
+          Depends: ${deps#shlibs:Depends=}, qt6-qpa-plugins, qt6-svg-plugins, libxcb-cursor0, libqt6waylandclient6, libqt6wlshellintegration6
           Description: Vexo 3D CAD viewer and converter
           EOF
           dpkg-deb -Zxz -z9 --root-owner-group --build pkg "$PACKAGE.deb"

@@ -18,7 +18,11 @@ cp usr/share/applications/vexo.desktop .
 cp usr/share/icons/hicolor/256x256/apps/vexo.png .
 ln -s vexo.png .DirIcon
 plugins=$(qmake6 -query QT_INSTALL_PLUGINS)
-for plugin in platforms/libqxcb.so imageformats/libqsvg.so iconengines/libqsvgicon.so; do
+for plugin in platforms/libqxcb.so xcbglintegrations/libqxcb-egl-integration.so \
+              platforms/libqwayland.so wayland-shell-integration/libxdg-shell.so \
+              wayland-decoration-client/libbradient.so \
+              wayland-graphics-integration-client/libqt-plugin-wayland-egl.so \
+              imageformats/libqsvg.so iconengines/libqsvgicon.so; do
   install -Dm755 "$plugins/$plugin" "usr/plugins/$plugin"
 done
 printf '[Paths]\nPlugins=../plugins\n' > usr/bin/qt.conf
@@ -29,21 +33,19 @@ if grep 'not found' ../dependencies.txt; then exit 1; fi
 awk '$2 == "=>" && $3 ~ /^\// {print $3}' ../dependencies.txt | sort -u |
 while read -r lib; do
   case "${lib##*/}" in
-    libc.so.*|libm.so.*|libdl.so.*|librt.so.*|libpthread.so.*|libresolv.so.*|libutil.so.*|libGL*.so.*|libEGL*.so.*|libOpenGL.so.*|libdrm*.so.*) continue ;;
+    libTK*.so.*|libc.so.*|libm.so.*|libdl.so.*|librt.so.*|libpthread.so.*|libresolv.so.*|libutil.so.*|libGL*.so.*|libEGL*.so.*|libOpenGL.so.*|libdrm*.so.*) continue ;;
   esac
   cp -L "$lib" usr/lib/
 done
-cp -a /usr/share/opencascade/resources usr/share/occt
 cat > AppRun <<'EOF'
 #!/bin/sh
 set -eu
 root=$(dirname "$(readlink -f "$0")")/usr
 export LD_LIBRARY_PATH="$root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export QT_PLUGIN_PATH="$root/plugins"
-export QT_QPA_PLATFORM=xcb
-export CSF_ShadersDirectory="$root/share/occt/Shaders"
-export CSF_XSMessage="$root/share/occt/XSMessage"
-export CSF_STEPDefaults="$root/share/occt/XSTEPResource"
+export CSF_ShadersDirectory="$root/share/vexo/occt/Shaders"
+export CSF_XSMessage="$root/share/vexo/occt/XSMessage"
+export CSF_STEPDefaults="$root/share/vexo/occt/XSTEPResource"
 export CSF_IGESDefaults="$CSF_STEPDefaults"
 if [ "${1:-}" = --convert ]; then
   shift

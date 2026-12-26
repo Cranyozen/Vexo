@@ -13,6 +13,10 @@ be started manually. A new Linux/macOS run cancels an older run on the same
 ref. Tag pushes matching `v*` are handled by the release workflow instead of
 the branch workflows.
 
+Ubuntu builds the unmodified OCCT 7.9.3 release with EGL and caches the SDK per architecture. Both package formats include the OCCT runtime.
+Ubuntu runs CTest under Xvfb and again under headless Weston with `DISPLAY`
+unset. Package checks also render a STEP file without either display server.
+
 Each build job uploads its package only after its tests and executable checks
 pass. The release workflow waits for both build workflows, then attaches the
 Windows ZIP and installer, Ubuntu DEB/AppImage packages and macOS ZIP to a GitHub Release.
@@ -47,8 +51,9 @@ Release builds include `-Release`; extra packages append `-Installer` or
   `Vexo-<version>-<hash>-ubuntu-26.04-<arch>-Release-AppImage` artifact. Run
   `chmod +x Vexo-*.AppImage` after extraction, then launch the file.
   Pass `--convert` to run the converter. Use `--appimage-extract-and-run` as
-  the first option if FUSE is unavailable. The host provides glibc, X11 or
-  XWayland and OpenGL drivers.
+  the first option if FUSE is unavailable. The host provides glibc, EGL and
+  OpenGL drivers. The native Wayland viewport runs without XWayland.
+  The xcb platform remains available on X11.
 - On macOS, download the `Vexo-<version>-<hash>-macos-arm64-Release` artifact,
   extract the inner `Vexo-<version>-<hash>-macos-arm64-Release.zip` to get
   `vexo.app`. The converter is at `vexo.app/Contents/MacOS/vexo-conv`. The app

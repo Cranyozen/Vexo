@@ -153,12 +153,17 @@ QSize screenPixelSize(double widthRatio, double heightRatio, const QScreen* scre
     );
 }
 
-QPoint globalPosition(const QMouseEvent* event)
+bool isWayland()
+{
+    return QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+}
+
+QPointF localPosition(const QMouseEvent* event)
 {
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    return event->globalPos();
+    return event->localPos();
 #else
-    return event->globalPosition().toPoint();
+    return event->position();
 #endif
 }
 

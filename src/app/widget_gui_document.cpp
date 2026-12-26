@@ -354,7 +354,12 @@ bool WidgetGuiDocument::event(QEvent* ev)
         }
         this->updateCubeControls(m_controller->currentDynamicAction() == V3dViewController::DynamicAction::Rotation);
     }
-    if (ev->type() == QEvent::ScreenChangeInternal && m_guiDoc && m_widgetBtns) {
+    const bool screenChanged = ev->type() == QEvent::ScreenChangeInternal
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+            || ev->type() == QEvent::DevicePixelRatioChange
+#endif
+            ;
+    if (screenChanged && m_guiDoc && m_widgetBtns) {
         m_guiDoc->setDevicePixelRatio(devicePixelRatioF());
         layoutViewControls();
         layoutWidgetPanels();

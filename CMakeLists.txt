@@ -150,12 +150,16 @@ if(QT_FOUND)
 
     set("Qt${QT_VERSION_MAJOR}_DIR" "${QT_DIR}")
 
-    if(Vexo_BuildApp OR Vexo_BuildConvCli)
+    if(Vexo_BuildApp OR Vexo_BuildConvCli OR Vexo_BuildTests)
         find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
     endif()
 
-    if(Vexo_BuildApp)
-        find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Gui Widgets Test)
+    if(Vexo_BuildTests)
+        find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
+    endif()
+
+    if(Vexo_BuildApp OR Vexo_BuildTests)
+        find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Gui Widgets)
         if(WIN32 AND QT_VERSION_MAJOR EQUAL 5)
             find_package(Qt5 REQUIRED COMPONENTS WinExtras)
         elseif(QT_VERSION_MAJOR EQUAL 6)
@@ -314,128 +318,48 @@ file(
 # OpenCascade
 ##########
 
+set(Vexo_OcctVersion 7.9.3)
+set(Vexo_OcctCoreLibraries
+    TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep
+    TKBO TKBool TKGeomAlgo TKHLR TKMesh TKPrim TKShHealing TKTopAlgo
+    TKMeshVS TKOpenGl TKService TKV3d
+    TKBin TKBinL TKBinXCAF TKCAF TKCDF TKLCAF TKVCAF TKXml TKXmlL
+    TKXCAF TKXmlXCAF TKXSBase
+)
+set(Vexo_OcctIOLibraries TKDE TKDEIGES TKDESTEP TKDESTL TKDEVRML TKRWMesh TKDEOBJ TKDEGLTF)
+
 if(WIN32)
-    # Can't use find_package(OpenCASCADE) as OpenCASCADEConfig.cmake is broken for Windows platform
-    # See https://dev.opencascade.org/content/3rdparty-hard-coded-paths-when-building-against-opencascade
-    include(${PROJECT_SOURCE_DIR}/cmake/OpenCascadeWin.cmake)
-    if (OpenCASCADE_FOUND)
-        # Add OpenCASCADE include directory
-        if(OpenCASCADE_VERSION VERSION_LESS 7.5.0)
-            list(APPEND Vexo_IncludeDirectories ${PROJECT_SOURCE_DIR}/src/3rdparty/occt/patch_pre7.5)
-        endif()
-
-        list(APPEND Vexo_IncludeDirectories ${OpenCASCADE_INCLUDE_DIR})
-
-        # Add OpenCASCADE library directories
-        # Note: QtCreator option "Run->Add build library search to PATH" will add to PATH env variable
-        #       the contents of VexoCore_LinkDirectories variable. For convenience, let's add also the
-        #       directories containing DLLs
-        list(
-            APPEND VexoCore_LinkDirectories
-            ${OpenCASCADE_BINARY_DIR}
-            ${OpenCASCADE_LIBRARY_DIR}
-            ${OpenCASCADE_3RDPARTY_BINARY_DIRS}
-        )    
-     endif()
-else()
-    find_package(OpenCASCADE REQUIRED)
-    if(OpenCASCADE_FOUND)
-        # It seems that OpenCascade cmake package files specify INTERFACE_INCLUDE_DIRECTORIES
-        # starting from 7.7.0 version only
-        # Older versions require to explicitly add OpenCascade include dir
-        get_target_property(OpenCASCADE_TKernel_INCLUDE_DIR TKernel INTERFACE_INCLUDE_DIRECTORIES)
-        list(FIND OpenCASCADE_TKernel_INCLUDE_DIR ${OpenCASCADE_INCLUDE_DIR} OpenCASCADE_TKernel_INCLUDE_DIR_IsSet)
-        if(OpenCASCADE_TKernel_INCLUDE_DIR_IsSet EQUAL -1)
-            list(APPEND Vexo_IncludeDirectories ${OpenCASCADE_INCLUDE_DIR})
-        endif()
+    # The Windows SDK's package config hardcodes third-party paths.
+    include(cmake/OpenCascadeWin.cmake)
+    if(NOT OpenCASCADE_FOUND OR NOT OpenCASCADE_VERSION VERSION_EQUAL Vexo_OcctVersion)
+        message(FATAL_ERROR "Set OpenCASCADE_DIR to the OpenCascade ${Vexo_OcctVersion} SDK")
     endif()
+    list(APPEND VexoCore_LinkDirectories
+        ${OpenCASCADE_BINARY_DIR} ${OpenCASCADE_LIBRARY_DIR} ${OpenCASCADE_3RDPARTY_BINARY_DIRS})
+else()
+    find_package(OpenCASCADE ${Vexo_OcctVersion} EXACT REQUIRED)
 endif()
-
+message(STATUS "OpenCascade version ${OpenCASCADE_VERSION}")
+list(APPEND Vexo_IncludeDirectories ${OpenCASCADE_INCLUDE_DIR})
+list(APPEND VexoCore_LinkLibraries ${Vexo_OcctCoreLibraries})
+list(APPEND VexoIO_LinkLibraries ${Vexo_OcctIOLibraries})
 list(APPEND Vexo_CompileDefinitions OCCT_HANDLE_NOCAST)
 if(UNIX AND NOT APPLE)
     list(APPEND Vexo_CompileDefinitions OCC_CONVERT_SIGNALS)
 endif()
 
-if(OpenCASCADE_FOUND)
-    message(STATUS "OpenCascade version ${OpenCASCADE_VERSION}")
-
-    # std::iterator class template(used as a base class to provide typedefs) is deprecated in C++17
-    # OpenCascade < 7.7.0 uses std::iterator for NCollection_StlIterator and this is causing many
-    # deprecation warnings
-    if(OpenCASCADE_VERSION VERSION_LESS 7.7.0)
-        if(MSVC)
-            # Silent warnings C4996 and STL4015
-            list(APPEND Vexo_CompileDefinitions _SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING)
-        elseif((CMAKE_CXX_COMPILER_ID MATCHES "GNU") AND (CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 12))
-            list(APPEND Vexo_CompileOptions -Wno-deprecated-declarations)
-        endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # OCCT 7.9 exports HAVE_XLIB through its package compile definitions.
+    get_directory_property(_occt_defs COMPILE_DEFINITIONS)
+    if(_occt_defs MATCHES "HAVE_XLIB" OR OpenCASCADE_WITH_GLES2)
+        message(FATAL_ERROR
+            "Vexo on Linux requires OCCT ${Vexo_OcctVersion} with desktop EGL "
+            "(-DUSE_XLIB=OFF -DUSE_OPENGL=ON). Run scripts/build-occt-linux.sh "
+            "and set OpenCASCADE_DIR to the resulting lib/cmake/opencascade directory.")
     endif()
-
-    # Add OpenCASCADE libraries
-    list(
-        APPEND VexoCore_LinkLibraries
-        # FoundationClasses
-        TKernel TKMath
-        # ModelingData
-        TKG2d TKG3d TKGeomBase TKBRep
-        # ModelingAlgorithms
-        TKBO TKBool TKGeomAlgo TKHLR TKMesh TKPrim TKShHealing TKTopAlgo
-        # Visualization
-        TKMeshVS TKOpenGl TKService TKV3d
-        # ApplicationFramework
-        TKBin TKBinL TKBinXCAF TKCAF TKCDF TKLCAF TKVCAF TKXml TKXmlL
-        # DataExchange
-        TKXCAF TKXmlXCAF TKXSBase
-    )
-
-    if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.8.0)
-        list(APPEND VexoIO_LinkLibraries TKDE)
-        list(APPEND VexoIO_LinkLibraries TKDEIGES)
-        list(APPEND VexoIO_LinkLibraries TKDESTEP)
-        list(APPEND VexoIO_LinkLibraries TKDESTL)
-        list(APPEND VexoIO_LinkLibraries TKDEVRML)
-    else()
-        list(APPEND VexoIO_LinkLibraries TKIGES TKXDEIGES)
-        list(APPEND VexoIO_LinkLibraries TKSTEP TKSTEP209 TKSTEPAttr TKSTEPBase TKXDESTEP)
-        list(APPEND VexoIO_LinkLibraries TKSTL)
-        list(APPEND VexoIO_LinkLibraries TKVRML)
-        if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.7.0)
-            list(APPEND VexoIO_LinkLibraries TKXDE)
-        endif()
-    endif()
-
-    # OBJ/glTF support
-    if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.4.0)
-        list(APPEND VexoIO_LinkLibraries TKRWMesh)
-        if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.8.0)
-            list(APPEND VexoIO_LinkLibraries TKDEOBJ TKDEGLTF)
-        endif()
-    else()
-        list(
-            REMOVE_ITEM VexoIO_SourceFiles
-            ${PROJECT_SOURCE_DIR}/src/io_occ/io_occ_base_mesh.cpp
-            ${PROJECT_SOURCE_DIR}/src/io_occ/io_occ_gltf_reader.cpp
-            ${PROJECT_SOURCE_DIR}/src/io_occ/io_occ_obj_reader.cpp
-        )
-        message(STATUS "glTF reader disabled because OpenCascade < v7.4")
-        message(STATUS "OBJ reader disabled because OpenCascade < v7.4")
-    endif()
-
-    if(OpenCASCADE_VERSION VERSION_LESS 7.5.0)
-        list(REMOVE_ITEM VexoIO_SourceFiles ${PROJECT_SOURCE_DIR}/src/io_occ/io_occ_gltf_writer.cpp)
-        message(STATUS "glTF writer disabled because OpenCascade < v7.5")
-    endif()
-
-    if(OpenCASCADE_VERSION VERSION_LESS 7.6.0)
-        list(REMOVE_ITEM VexoIO_SourceFiles ${PROJECT_SOURCE_DIR}/src/io_occ/io_occ_obj_writer.cpp)
-        message(STATUS "OBJ writer disabled because OpenCascade < v7.6")
-    endif()
-
-    # VRML support
-    if(OpenCASCADE_VERSION VERSION_LESS 7.7.0)
-        list(REMOVE_ITEM VexoIO_SourceFiles ${PROJECT_SOURCE_DIR}/src/io_occ/io_occ_vrml_reader.cpp)
-        message(STATUS "VRML reader disabled because OpenCascade < v7.7")
-    endif()
+    find_package(OpenGL REQUIRED COMPONENTS OpenGL EGL)
+    list(APPEND VexoCore_LinkLibraries OpenGL::EGL)
+    list(APPEND Vexo_CompileDefinitions VEXO_USE_EGL)
 endif()
 
 ##########
@@ -443,13 +367,9 @@ endif()
 ##########
 
 if(Vexo_BuildPluginAssimp)
-    if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.5.0)
-        find_package(assimp)
-        if(NOT assimp_FOUND)
-            message(WARNING "Assimp library not found")
-        endif()
-    else()
-        message(STATUS "Assimp reader disabled because OpenCascade < v7.5")
+    find_package(assimp)
+    if(NOT assimp_FOUND)
+        message(WARNING "Assimp library not found")
     endif()
 endif()
 
@@ -625,6 +545,10 @@ file(
     ${PROJECT_SOURCE_DIR}/src/qtcommon/*.cpp
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(REMOVE_ITEM VexoApp_SourceFiles ${PROJECT_SOURCE_DIR}/src/app/occt_window.cpp)
+endif()
+
 if(NOT (WIN32 AND QT_VERSION_MAJOR EQUAL 5))
     list(FILTER VexoApp_HeaderFiles EXCLUDE REGEX "win_taskbar.*\\.h$")
     list(FILTER VexoApp_SourceFiles EXCLUDE REGEX "win_taskbar.*\\.cpp$")
@@ -700,13 +624,7 @@ if(Vexo_BuildApp)
     endif()
     if(APPLE)
         target_link_libraries(vexo PRIVATE "-framework CoreServices")
-        set(model_extensions step stp iges igs brep rle occ stl dxf off ply)
-        if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.4)
-            list(APPEND model_extensions gltf glb obj)
-        endif()
-        if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.7)
-            list(APPEND model_extensions wrl wrz vrml)
-        endif()
+        set(model_extensions step stp iges igs brep rle occ stl dxf off ply gltf glb obj wrl wrz vrml)
         if(VEXO_HAVE_ASSIMP)
             list(APPEND model_extensions amf 3ds 3mf dae zae fbx x3d x3dv x3db x3dz x3dbz x3dvz
                  blend blender blend1 blend2 x)
@@ -900,6 +818,17 @@ if(Vexo_BuildTests)
         ${PROJECT_SOURCE_DIR}/src/qtbackend/qsettings_storage.cpp
     )
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(test-vexo PRIVATE
+            src/app/qtopengl_utils.cpp
+            src/app/widget_occ_view.cpp
+            src/app/widget_occ_view_controller.cpp
+            src/app/widget_occ_view_offscreen.cpp
+        )
+        if(QT_VERSION_MAJOR EQUAL 6)
+            target_link_libraries(test-vexo PRIVATE Qt6::OpenGLWidgets)
+        endif()
+    endif()
     target_compile_definitions(test-vexo PRIVATE ${Vexo_CompileDefinitions})
     target_compile_options(test-vexo PRIVATE ${Vexo_CompileOptions})
     target_link_libraries(

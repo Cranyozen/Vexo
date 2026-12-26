@@ -14,7 +14,6 @@
 #include "../graphics/graphics_mesh_object_driver.h"
 #include "../graphics/graphics_point_cloud_object_driver.h"
 #include "../graphics/graphics_shape_object_driver.h"
-#include "../graphics/graphics_utils.h"
 #include "../gui/gui_application.h"
 #include "../io_assimp/io_assimp.h"
 #include "../io_dxf/io_dxf.h"
@@ -44,8 +43,6 @@
 #include <QtCore/QTimer>
 #include <QtCore/QTranslator>
 
-#include <OpenGl_GraphicDriver.hxx>
-
 #include <fmt/format.h>
 #include <cstdlib>
 #include <fstream>
@@ -54,9 +51,6 @@
 #include <unordered_set>
 
 namespace Vexo {
-
-// Declared in graphics/graphics_create_driver.cpp
-void setFunctionCreateGraphicsDriver(std::function<OccHandle<Graphic3d_GraphicDriver>()> fn);
 
 // Provides an i18n context for the current file(main.cpp)
 class Main {
@@ -359,9 +353,6 @@ static void initGui(GuiApplication* guiApp)
         return;
 
     guiApp->setAutomaticDocumentMapping(false); // GuiDocument objects aren't needed
-    setFunctionCreateGraphicsDriver([]{
-        return makeOccHandle<OpenGl_GraphicDriver>(GraphicsUtils::AspectDisplayConnection_create());
-    });
     guiApp->addGraphicsObjectDriver(makeOccHandle<GraphicsShapeObjectDriver>());
     guiApp->addGraphicsObjectDriver(makeOccHandle<GraphicsMeshObjectDriver>());
     guiApp->addGraphicsObjectDriver(makeOccHandle<GraphicsPointCloudObjectDriver>());

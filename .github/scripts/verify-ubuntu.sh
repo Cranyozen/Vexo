@@ -4,7 +4,7 @@ set -euo pipefail
 trap 'echo "::error::$1 validation failed at line $LINENO" >&2' ERR
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y --no-install-recommends xvfb xauth fonts-dejavu-core libgl1 libegl1 libopengl0
+apt-get install -y --no-install-recommends xvfb xauth fonts-dejavu-core libgl1 libegl1 libopengl0 libgl1-mesa-dri
 case "$1" in
   deb)
     apt-get install -y --no-install-recommends /tmp/vexo.deb
@@ -26,3 +26,7 @@ timeout 90 xvfb-run -a "${cli[@]}" --version
 timeout 90 xvfb-run -a "${cli[@]}" /tmp/cube.step --export /tmp/result.brep
 test -s /tmp/result.brep
 wc -c /tmp/result.brep
+
+# The image renderer must also work without X11 or a Wayland compositor.
+timeout 90 env -u DISPLAY -u WAYLAND_DISPLAY "${cli[@]}" /tmp/cube.step --export /tmp/cube.png
+test "$(od -An -tx1 -N8 /tmp/cube.png | tr -d ' ')" = 89504e470d0a1a0a

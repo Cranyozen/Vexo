@@ -19,7 +19,6 @@
 #include "../graphics/graphics_mesh_object_driver.h"
 #include "../graphics/graphics_point_cloud_object_driver.h"
 #include "../graphics/graphics_shape_object_driver.h"
-#include "../graphics/graphics_utils.h"
 #include "../gui/gui_application.h"
 #include "../qtbackend/qt_app_translator.h"
 #include "../qtbackend/qt_signal_thread_helper.h"
@@ -44,12 +43,16 @@
 #include <QtCore/QCommandLineParser>
 #include <QtCore/QDir>
 #include <QtCore/QSettings>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtCore/QTranslator>
 #include <QtCore/QVersionNumber>
 #include <QtGui/QOffscreenSurface>
 #include <QtGui/QOpenGLContext>
 #include <QtGui/QOpenGLFunctions>
+#ifdef VEXO_USE_EGL
+#  include <EGL/egl.h>
+#endif
 #include <QtGui/QPixmap>
 #include <QtWidgets/QApplication>
 #include "smooth_scroll.h"
@@ -252,16 +255,21 @@ static void initOpenCascadeEnvironment()
 }
 
 // Helper to query the OpenGL version string
-[[maybe_unused]] static std::string queryGlVersionString()
+static std::string queryGlVersionString()
 {
     QOpenGLContext glContext;
     if (!glContext.create())
         return {};
 
     QOffscreenSurface surface;
+    surface.setFormat(glContext.format());
     surface.create();
     if (!glContext.makeCurrent(&surface))
         return {};
+#ifdef VEXO_USE_EGL
+    if (eglGetCurrentContext() == EGL_NO_CONTEXT)
+        return {};
+#endif
 
     auto glVersion = glContext.functions()->glGetString(GL_VERSION);
     if (!glVersion)
@@ -270,18 +278,9 @@ static void initOpenCascadeEnvironment()
     return reinterpret_cast<const char*>(glVersion);
 }
 
-// Initializes "GUI" objects
-static void initGui(GuiApplication* guiApp)
+static void initOccView()
 {
-    if (!guiApp)
-        return;
-
-    // Fallback for OpenGL
-    setFunctionCreateGraphicsDriver(&QWidgetOccView::createCompatibleGraphicsDriver);
-    IWidgetOccView::setCreator(&QWidgetOccView::create);
-
     // Use QOpenGLWidget if possible
-#if OCC_VERSION_HEX >= 0x070600
     const auto& propForceOpenGlFallbackWidget = AppModule::get()->properties()->forceOpenGlFallbackWidget;
     AppModule::get()->settings()->loadProperty(&propForceOpenGlFallbackWidget);
     bool hasQGuiApplication = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
@@ -297,10 +296,14 @@ static void initGui(GuiApplication* guiApp)
             IWidgetOccView::setCreator(&QOpenGLWidgetOccView::create);
         }
         else {
-            qWarning() << "Can't use QOpenGLWidget because OpenGL version is too old";
+            qWarning() << "No compatible Qt OpenGL context, using the fallback viewport";
         }
     }
-#endif
+}
+
+static void initGui(GuiApplication* guiApp)
+{
+    initOccView();
 
     // Register Graphics entity drivers
     guiApp->addGraphicsObjectDriver(makeOccHandle<GraphicsShapeObjectDriver>());
@@ -432,7 +435,6 @@ static int runApp(QCoreApplication* qtApp)
         cmdSysInfo.execute();
         return qtApp->exec();
     }
-
 
     // Register WidgetModelTreeBuilter prototypes
     WidgetModelTree::addPrototypeBuilder(std::make_unique<WidgetModelTreeBuilder_Mesh>());
@@ -635,6 +637,10 @@ int main(int argc, char* argv[])
     QCoreApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #endif
     QApplication app(argc, argv);
+#ifdef Q_OS_LINUX
+    if (!QStandardPaths::locate(QStandardPaths::ApplicationsLocation, QStringLiteral("vexo.desktop")).isEmpty())
+        app.setDesktopFileName(QStringLiteral("vexo"));
+#endif
     Vexo::installSmoothScrolling(&app);
     QIcon icon;
     for (int size : {16, 24, 32, 64, 128, 256})

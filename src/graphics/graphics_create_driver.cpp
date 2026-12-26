@@ -3,16 +3,14 @@
 ** SPDX-License-Identifier: BSD-2-Clause
 ****************************************************************************/
 
-// --
-// NOTE
-// This file isolates inclusion of <Aspect_DisplayConnection.hxx> which is problematic on X11/Linux
-// <X.h> #defines constants like "None" which causes name clash with GuiDocument::ViewTrihedronMode::None
-// --
+#include "graphics_utils.h"
 
-#include "../base/occ_handle.h"
-
-#include <Aspect_DisplayConnection.hxx>
-#include <OpenGl_GraphicDriver.hxx>
+#ifndef VEXO_USE_EGL
+#  include <Aspect_DisplayConnection.hxx>
+#  include <OpenGl_GraphicDriver.hxx>
+#else
+#  include <Graphic3d_GraphicDriver.hxx>
+#endif
 #include <functional>
 
 namespace Vexo {
@@ -21,9 +19,13 @@ using FunctionCreateGraphicsDriver = std::function<OccHandle<Graphic3d_GraphicDr
 
 static FunctionCreateGraphicsDriver& getFunctionCreateGraphicsDriver()
 {
+#ifdef VEXO_USE_EGL
+    static FunctionCreateGraphicsDriver fn = &graphicsCreateHeadlessDriver;
+#else
     static FunctionCreateGraphicsDriver fn = []{
         return makeOccHandle<OpenGl_GraphicDriver>(new Aspect_DisplayConnection);
     };
+#endif
     return fn;
 }
 

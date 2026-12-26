@@ -46,9 +46,6 @@
 
 namespace Vexo {
 
-// Defined in graphics_create_virtual_window.cpp
-OccHandle<Aspect_Window> graphicsCreateVirtualWindow(const OccHandle<Graphic3d_GraphicDriver>&, int , int);
-
 namespace IO {
 
 struct ImageWriterI18N {
@@ -371,7 +368,12 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
 #endif
 
     // Create 3D view
+#ifdef VEXO_USE_EGL
+    // GUI exports have no QOpenGLWidget to supply a current EGL context.
+    GraphicsScene gfxScene(graphicsCreateHeadlessDriver());
+#else
     GraphicsScene gfxScene;
+#endif
     const bool thumbnail = m_params.previewFormat != Format_Unknown;
     Bnd_Box bounds;
     OccHandle<V3d_View> view = ImageWriter::createV3dView(&gfxScene, m_params);
