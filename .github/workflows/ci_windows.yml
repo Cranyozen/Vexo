@@ -18,6 +18,23 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v7
 
+    - name: Compute package name
+      shell: pwsh
+      run: |
+        $text = Get-Content -LiteralPath CMakeLists.txt -Raw
+        $parts = @('Major', 'Minor', 'Patch') | ForEach-Object {
+          $match = [regex]::Match($text, ('set\(Vexo_Version{0}\s+(\d+)\)' -f $_))
+          if (!$match.Success) { throw "Cannot read Vexo version from CMakeLists.txt" }
+          $match.Groups[1].Value
+        }
+        $version = $parts -join '.'
+        $hash = $env:GITHUB_SHA.Substring(0, 7)
+        $package = "Vexo-$version-$hash-Windows-x64-Release"
+        "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "PACKAGE=$package" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host "Package base: $package"
+
     - name: Install Qt
       uses: jurplel/install-qt-action@v4
       with:
@@ -130,8 +147,8 @@ jobs:
         if (!$crt) { throw 'Missing MSVC x64 redistributable DLLs' }
         Copy-Item -LiteralPath $crt.FullName -Destination .
         Set-Location $env:GITHUB_WORKSPACE
-        ./scripts/windows-local/package.ps1 -Source build/deploy -Service build-service/TKService.dll -Destination Vexo-Windows-x64-Release
-        Set-Location Vexo-Windows-x64-Release
+        ./scripts/windows-local/package.ps1 -Source build/deploy -Service build-service/TKService.dll -Destination $env:PACKAGE
+        Set-Location $env:PACKAGE
         if (!(Test-Path platforms/qwindows.dll)) { throw 'Missing Qt Windows plugin' }
         $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
         # GUI executables otherwise show --version in a blocking Windows dialog.
@@ -149,9 +166,34 @@ jobs:
         ./vexo-conv.exe --no-progress ../tests/inputs/cube.step -e ../build/check.stl
         if ($LASTEXITCODE -or !(Get-Item ../build/check.stl).Length) { throw 'STEP conversion failed' }
 
+    - name: Build Windows installer (7z self-extracting)
+      shell: pwsh
+      run: |
+        $installer = ./scripts/windows-installer/build.ps1 -Source $env:PACKAGE -OutputDir installer
+        if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Windows installer was not produced' }
+        $named = Join-Path (Split-Path -Parent $installer) "$env:PACKAGE-Installer.exe"
+        Move-Item -LiteralPath $installer -Destination $named -Force
+        Write-Host "Installer: $named ($((Get-Item -LiteralPath $named).Length) bytes)"
+
+    - name: Verify Windows installer
+      shell: pwsh
+      run: |
+        $installer = Join-Path installer "$env:PACKAGE-Installer.exe"
+        if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Windows installer was not found' }
+        ./scripts/windows-installer/test-installer.ps1 -Installer $installer
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+    - name: Upload Windows installer
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ env.PACKAGE }}-Installer
+        path: installer/${{ env.PACKAGE }}-Installer.exe
+        if-no-files-found: error
+        compression-level: 0
+
     - name: Upload Windows application
       uses: actions/upload-artifact@v4
       with:
-        name: Vexo-Windows-x64-Release
-        path: Vexo-Windows-x64-Release/
+        name: ${{ env.PACKAGE }}
+        path: ${{ env.PACKAGE }}/
         if-no-files-found: error

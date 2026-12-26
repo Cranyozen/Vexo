@@ -1,0 +1,19 @@
+Vexo Setup - third-party notices
+================================
+
+This installer is a self-extracting executable: the application files are
+stored in a 7z archive appended to the installer, and the embedded 7-Zip
+console extractor (7zr.exe 26.06) extracts them directly into the chosen
+installation directory.
+
+  7-Zip Copyright (C) 1999-2026 Igor Pavlov.
+  Project: https://www.7-zip.org/
+  Release: https://github.com/ip7z/7zip/releases/tag/26.06
+  License: GNU Lesser General Public License 2.1 or later.
+
+The full license text is installed as licenses/7-Zip.txt.
+The source code of 7-Zip and its reduced extractor is available from the
+project releases linked above.
+
+Vexo itself is distributed under the BSD 2-Clause License; see LICENSE.txt
+in the installation directory.

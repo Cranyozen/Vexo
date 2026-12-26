@@ -31,14 +31,26 @@ jobs:
           - os: macos-latest
             platform: macos-arm64
     runs-on: ${{ matrix.os }}
-    env:
-      PACKAGE: Vexo-${{ matrix.platform }}-Release
     defaults:
       run:
         shell: bash
 
     steps:
       - uses: actions/checkout@v7
+
+      - name: Compute package name
+        run: |
+          major=$(sed -n 's/^set(Vexo_VersionMajor \([0-9][0-9]*\))$/\1/p' CMakeLists.txt)
+          minor=$(sed -n 's/^set(Vexo_VersionMinor \([0-9][0-9]*\))$/\1/p' CMakeLists.txt)
+          patch=$(sed -n 's/^set(Vexo_VersionPatch \([0-9][0-9]*\))$/\1/p' CMakeLists.txt)
+          test -n "$major" && test -n "$minor" && test -n "$patch"
+          version="$major.$minor.$patch"
+          hash="${GITHUB_SHA::7}"
+          package="Vexo-$version-$hash-${{ matrix.platform }}-Release"
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "HASH=$hash" >> "$GITHUB_ENV"
+          echo "Package base: $package"
 
       - name: Install Ubuntu dependencies
         if: runner.os == 'Linux'
