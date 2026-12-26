@@ -207,7 +207,7 @@ void AppModuleProperties::retranslate()
 
     // Application
     this->theme.setDescription(
-        textIdTr("Choose the interface appearance. Changes take effect after restarting the application.")
+        textIdTr("Choose the interface appearance. Changes take effect immediately.")
     );
     this->language.setDescription(
         textIdTr("Language used for the application. Change will take effect after application restart")

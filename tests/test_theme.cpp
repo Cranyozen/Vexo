@@ -24,6 +24,8 @@
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
+#include <QAction>
+#include <QElapsedTimer>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QPushButton>
@@ -96,6 +98,44 @@ void TestTheme::AppearanceSettings_test()
     QCOMPARE(toQString(theme.valueName()), QString("dark"));
 }
 
+void TestTheme::SwitchTheme_test()
+{
+    g_activeTheme.reset(createTheme("light"));
+    g_activeTheme->setup();
+    QPushButton button;
+    QAction action(&button);
+    button.addAction(&action);
+    const QString path = QStringLiteral(":/images/menu/edit-options.svg");
+    action.setIcon(g_activeTheme->interfaceIcon(path, true));
+    button.setIcon(g_activeTheme->icon(Theme::Icon::Reload));
+    QVERIFY(!action.icon().isNull());
+    QVERIFY(!button.icon().isNull());
+    const auto fileIcon = liveThemeIcon(Theme::Icon::File);
+    QWidget panel;
+    for (int i = 0; i < 80; ++i) {
+        new QComboBox(&panel);
+        new QSpinBox(&panel);
+        new QLineEdit(&panel);
+    }
+    panel.ensurePolished();
+    QElapsedTimer timer;
+    for (const auto key : { "dark", "light", "dark", "light" }) {
+        timer.start();
+        auto previous = std::move(g_activeTheme);
+        g_activeTheme.reset(createTheme(key));
+        g_activeTheme->setup();
+        const auto setupMs = timer.restart();
+        g_activeTheme->refreshIconsFrom(*previous);
+        qInfo() << key << "setup ms" << setupMs << "icons ms" << timer.elapsed();
+        QCOMPARE(action.icon().cacheKey(), g_activeTheme->interfaceIcon(path, true).cacheKey());
+        QCOMPARE(fileIcon.pixmap(16, 16).toImage(), g_activeTheme->icon(Theme::Icon::File).pixmap(16, 16).toImage());
+        QCOMPARE(button.icon().cacheKey(), g_activeTheme->icon(Theme::Icon::Reload).cacheKey());
+        QCOMPARE(qApp->palette().window().color().lightness() < 128, g_activeTheme->isDark());
+        QCOMPARE(g_activeTheme->color(Theme::Color::Graphic3d_AspectFillArea),
+                 QColor(g_activeTheme->isDark() ? "#89bffa" : "#9ed2ff"));
+    }
+}
+
 void TestTheme::LightTheme_test()
 {
     const auto layoutSizes = [] {
@@ -124,7 +164,7 @@ void TestTheme::LightTheme_test()
     QCOMPARE(theme->color(Theme::Color::HomeCard_Title), QColor("#172b3c"));
     QCOMPARE(theme->color(Theme::Color::HomeCard_Background), QColor("#ffffff"));
     QCOMPARE(theme->color(Theme::Color::Panel_Border), QColor("#d7e2eb"));
-    QCOMPARE(theme->color(Theme::Color::Graphic3d_AspectFillArea), QColor("#2563eb"));
+    QCOMPARE(theme->color(Theme::Color::Graphic3d_AspectFillArea), QColor("#9ed2ff"));
     theme->setup();
     QCOMPARE(layoutSizes(), darkSizes);
 
@@ -182,6 +222,30 @@ void TestTheme::LightTheme_test()
     QVERIFY(!QPixmap(":/images/preview/background-light.svg").isNull());
     QVERIFY(!QPixmap(":/images/preview/background-dark.svg").isNull());
 
+}
+
+void TestTheme::RefreshSelectionHighlight_test()
+{
+    GraphicsScene scene;
+    const auto view = IO::ImageWriter::createV3dView(&scene, IO::ImageWriter::Parameters{});
+    scene.refreshSelectionHighlight();
+    QCOMPARE(scene.selectedCount(), 0);
+    auto first = makeOccHandle<AIS_Shape>(BRepPrimAPI_MakeBox(1, 1, 1).Shape());
+    auto second = makeOccHandle<AIS_Shape>(BRepPrimAPI_MakeBox(gp_Pnt(2, 0, 0), 1, 1, 1).Shape());
+    for (const auto& box : { first, second }) {
+        scene.addObject(box);
+        QVERIFY(!box->GlobalSelOwner().IsNull());
+        scene.setOwnerSelected(box->GlobalSelOwner(), true);
+    }
+    QCOMPARE(scene.selectedCount(), 2);
+    int changes = 0;
+    scene.signalSelectionChanged.connectSlot([&] { ++changes; });
+    scene.refreshSelectionHighlight();
+    scene.refreshSelectionHighlight();
+    QCOMPARE(scene.selectedCount(), 2);
+    QVERIFY(first->GlobalSelOwner()->IsSelected());
+    QVERIFY(second->GlobalSelOwner()->IsSelected());
+    QCOMPARE(changes, 0);
 }
 
 void TestTheme::ThumbnailFraming_test()

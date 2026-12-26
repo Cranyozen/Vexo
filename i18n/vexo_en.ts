@@ -232,8 +232,8 @@
         <translation>Follow system</translation>
     </message>
     <message>
-        <source>Choose the interface appearance. Changes take effect after restarting the application.</source>
-        <translation>Choose the interface appearance. Changes take effect after restarting the application.</translation>
+        <source>Choose the interface appearance. Changes take effect immediately.</source>
+        <translation>Choose the interface appearance. Changes take effect immediately.</translation>
     </message>
     <message>
         <location filename="../src/app/app_module_properties.cpp" line="43"/>

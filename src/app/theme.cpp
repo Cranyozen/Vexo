@@ -5,6 +5,11 @@
 
 #include "theme.h"
 #include <QFile>
+#include <QAction>
+#include <QIconEngine>
+#include <QPointer>
+#include <QAbstractButton>
+#include <QAbstractItemView>
 
 #include "../base/meta_enum.h"
 
@@ -96,13 +101,14 @@ public:
             widget->setAttribute(Qt::WA_Hover, true);
         }
 
-        if (auto comboBox = qobject_cast<QComboBox*>(widget)) {
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-            // Qt5/Fusion: sizeFromContents(CT_ItemViewItem) not used for popup item height
-            // Use delegate approach instead
-            comboBox->setItemDelegate(new ComboBoxItemDelegate);
-#endif
+        // Asking QComboBox for its delegate constructs the entire popup.
+        // Wait until Qt actually creates its list view.
+        if (auto view = qobject_cast<QAbstractItemView*>(widget)) {
+            if (findQComboBoxParent(view) && !dynamic_cast<ComboBoxItemDelegate*>(view->itemDelegate()))
+                view->setItemDelegate(new ComboBoxItemDelegate(view));
         }
+#endif
     }
 
     static void markAsHeaderQComboBox(QComboBox* cb)
@@ -397,6 +403,20 @@ private:
     std::unordered_map<Theme::Icon, QIcon> m_mapIcon;
 };
 
+// Both studio themes share Fusion. Replacing it after changing the sheet
+// would force another full polish of every widget, including hidden editors.
+VexoStyle* studioStyle()
+{
+    static QPointer<VexoStyle> style;
+    if (!style) {
+        style = new VexoStyle(QStyleFactory::create("Fusion"));
+        qApp->setStyle(style);
+        qApp->setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 9));
+        qApp->setEffectEnabled(Qt::UI_AnimateCombo, false);
+    }
+    return style;
+}
+
 void applyStudioStyleSheet(bool light)
 {
     QFile base(":/studio.qss");
@@ -441,7 +461,7 @@ public:
         case Theme::Color::ButtonView3d_Checked:
             return appPalette.color(QPalette::Highlight);
         case Theme::Color::Graphic3d_AspectFillArea:
-            return appPalette.color(QPalette::Highlight);
+            return QColor("#89bffa");
         case Theme::Color::View3d_BackgroundGradientStart:
             return QColor{29, 35, 45};
         case Theme::Color::View3d_BackgroundGradientEnd:
@@ -514,8 +534,10 @@ public:
         return it != m_mapIcon.cend() ? it->second : nullQIcon();
     }
 
-    void setup() override
+    void prepareIcons() override
     {
+        if (!m_mapIcon.empty())
+            return;
         auto fnIsNeutralIcon = [](Icon icn) {
             return icn == Icon::AddFile || icn == Icon::OpenFiles || icn == Icon::Stop;
         };
@@ -535,7 +557,11 @@ public:
 
             m_mapIcon.emplace(icn, pix);
         }
+    }
 
+    void setup() override
+    {
+        prepareIcons();
         QPalette p = qApp->palette();
         p.setColor(QPalette::Base, QColor("#191e26"));
         p.setColor(QPalette::AlternateBase, QColor("#1e252f"));
@@ -562,14 +588,10 @@ public:
         p.setColor(QPalette::Disabled, QPalette::WindowText, disabledTextGray);
         qApp->setPalette(p);
 
-        applyStudioStyleSheet(false);
-
-        // Set style
-        auto vexoStyle = new VexoStyle(QStyleFactory::create("Fusion"));
+        auto vexoStyle = studioStyle();
         vexoStyle->setQComboBoxArrowPixmap(QPixmap(":/images/themes/dark/indicator-down_8.png"));
         vexoStyle->setQSplitterHighlightColor(alphaChanged(p.color(QPalette::Button), 150));
-        qApp->setStyle(vexoStyle);
-        qApp->setEffectEnabled(Qt::UI_AnimateCombo, false);
+        applyStudioStyleSheet(!isDark());
     }
 
     void setupHeaderComboBox(QComboBox* cb) override
@@ -613,7 +635,7 @@ public:
         case Theme::Color::ButtonView3d_Checked:
             return QColor("#d3e5fb");
         case Theme::Color::Graphic3d_AspectFillArea:
-            return QColor("#2563eb");
+            return QColor("#9ed2ff");
         case Theme::Color::View3d_BackgroundGradientStart:
             return QColor("#dbe8f2");
         case Theme::Color::View3d_BackgroundGradientEnd:
@@ -686,8 +708,10 @@ public:
         return it != m_mapIcon.cend() ? it->second : nullQIcon();
     }
 
-    void setup() override
+    void prepareIcons() override
     {
+        if (!m_mapIcon.empty())
+            return;
         const auto usesClassicArtwork = [](Icon icn) {
             return icn == Icon::AddFile || icn == Icon::OpenFiles || icn == Icon::Stop;
         };
@@ -702,7 +726,11 @@ public:
                 pix = tintedPixmap(pix, color(Color::InterfaceIcon_Primary));
             m_mapIcon.emplace(icn, pix);
         }
+    }
 
+    void setup() override
+    {
+        prepareIcons();
         QPalette p = qApp->palette();
         p.setColor(QPalette::Window, QColor("#f3f6fa"));
         p.setColor(QPalette::WindowText, QColor("#172b3a"));
@@ -738,17 +766,14 @@ public:
         p.setColor(QPalette::Disabled, QPalette::HighlightedText, QColor("#64748b"));
         qApp->setPalette(p);
 
-        applyStudioStyleSheet(true);
-
-        auto vexoStyle = new VexoStyle(QStyleFactory::create("Fusion"));
+        auto vexoStyle = studioStyle();
         vexoStyle->setQComboBoxArrowPixmap(
                     tintedPixmap(QPixmap(":/images/themes/classic/indicator-down_8.png"),
                                  QColor("#506478")));
         QColor splitterHighlight("#6ea8e8");
         splitterHighlight.setAlpha(170);
         vexoStyle->setQSplitterHighlightColor(splitterHighlight);
-        qApp->setStyle(vexoStyle);
-        qApp->setEffectEnabled(Qt::UI_AnimateCombo, false);
+        applyStudioStyleSheet(!isDark());
     }
 
     void setupHeaderComboBox(QComboBox* cb) override
@@ -764,12 +789,18 @@ private:
 
 QIcon Theme::interfaceIcon(const QString& resourcePath, bool checkable) const
 {
+    const auto key = qMakePair(resourcePath, checkable);
+    auto it = m_interfaceIcons.constFind(key);
+    if (it != m_interfaceIcons.cend())
+        return it.value();
+
     const QIcon source(resourcePath);
     const QString checkedPath = QStringLiteral(":/images/menu/checked.svg");
     if (isDark()) {
         QIcon icon = source;
         if (checkable)
             icon.addFile(checkedPath, QSize(), QIcon::Normal, QIcon::On);
+        m_interfaceIcons.insert(key, icon);
         return icon;
     }
 
@@ -787,7 +818,63 @@ QIcon Theme::interfaceIcon(const QString& resourcePath, bool checkable) const
     addState(source, QIcon::Off, color(Color::InterfaceIcon_Primary));
     if (checkable)
         addState(QIcon(checkedPath), QIcon::On, color(Color::InterfaceIcon_Accent));
+    m_interfaceIcons.insert(key, result);
     return result;
+}
+
+void Theme::prepareInterfaceIconsFrom(const Theme& source)
+{
+    for (auto it = source.m_interfaceIcons.cbegin(); it != source.m_interfaceIcons.cend(); ++it)
+        interfaceIcon(it.key().first, it.key().second);
+}
+
+void Theme::refreshIconsFrom(const Theme& previous) const
+{
+    QHash<qint64, QIcon> replacements;
+    for (int i = int(Icon::AddFile); i <= int(Icon::XdeSimpleShape); ++i) {
+        const auto role = Icon(i);
+        if (!previous.icon(role).isNull())
+            replacements.insert(previous.icon(role).cacheKey(), icon(role));
+    }
+    for (auto it = previous.m_interfaceIcons.cbegin(); it != previous.m_interfaceIcons.cend(); ++it)
+        replacements.insert(it.value().cacheKey(), interfaceIcon(it.key().first, it.key().second));
+
+    const auto refresh = [&](auto* target) {
+        const auto it = replacements.constFind(target->icon().cacheKey());
+        if (it != replacements.cend())
+            target->setIcon(it.value());
+    };
+    for (auto widget : QApplication::allWidgets()) {
+        if (auto button = qobject_cast<QAbstractButton*>(widget))
+            refresh(button);
+        for (auto action : widget->actions())
+            refresh(action);
+    }
+}
+
+QIcon liveThemeIcon(Theme::Icon role)
+{
+    // Resolve only visible items at paint time, even for large assemblies.
+    class Engine final : public QIconEngine {
+    public:
+        explicit Engine(Theme::Icon role) : m_role(role) {}
+        QIconEngine* clone() const override { return new Engine(m_role); }
+        void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override
+        {
+            vexoTheme()->icon(m_role).paint(painter, rect, Qt::AlignCenter, mode, state);
+        }
+        QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
+        {
+            return vexoTheme()->icon(m_role).pixmap(size, mode, state);
+        }
+    private:
+        Theme::Icon m_role;
+    };
+    static std::unordered_map<Theme::Icon, QIcon> icons;
+    auto it = icons.find(role);
+    if (it == icons.end())
+        it = icons.emplace(role, QIcon(new Engine(role))).first;
+    return it->second;
 }
 
 Theme* createTheme(const QString& key)

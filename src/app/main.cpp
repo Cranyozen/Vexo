@@ -58,6 +58,8 @@
 #include <QPointer>
 #endif
 #include <QIcon>
+#include <QPointer>
+#include <V3d_View.hxx>
 #include <QtWidgets/QDialog>
 #include <QtCore/QEvent>
 #ifdef Q_OS_WIN
@@ -104,7 +106,7 @@ QString systemThemeKey()
     );
     return personalization.value("AppsUseLightTheme", 1).toInt() != 0 ? "light" : "dark";
 #else
-    const QPalette palette = QApplication::palette();
+    static const QPalette palette = QApplication::palette();
     return palette.window().color().lightness() < palette.windowText().color().lightness()
             ? "dark" : "light";
 #endif
@@ -451,6 +453,9 @@ static int runApp(QCoreApplication* qtApp)
         const auto name = theme.valueName();
         themeName = QString::fromUtf8(name.data(), int(name.size()));
     }
+#ifndef Q_OS_WIN
+    systemThemeKey(); // Capture the native palette before installing a custom one.
+#endif
     if (themeName == "followSystem" || themeName == "system")
         themeName = systemThemeKey();
 
@@ -460,22 +465,34 @@ static int runApp(QCoreApplication* qtApp)
     public:
         explicit CaptionFilter(bool dark) : m_dark(dark) {}
 
+        void setDark(bool dark)
+        {
+            m_dark = dark;
+            for (auto window : QApplication::topLevelWidgets()) {
+                if (window->isVisible())
+                    updateCaption(window);
+            }
+        }
+
         bool eventFilter(QObject* object, QEvent* event) override
         {
-            if (event->type() == QEvent::Show) {
-                auto window = qobject_cast<QWidget*>(object);
-                if (window && window->isWindow() &&
-                    (window->windowType() == Qt::Window || qobject_cast<QDialog*>(window))) {
-                    const BOOL dark = m_dark ? TRUE : FALSE;
-                    constexpr DWORD immersiveDarkMode = 20;
-                    DwmSetWindowAttribute(reinterpret_cast<HWND>(window->winId()),
-                                          immersiveDarkMode, &dark, sizeof(dark));
-                }
-            }
+            if (event->type() == QEvent::Show)
+                updateCaption(qobject_cast<QWidget*>(object));
             return false;
         }
 
     private:
+        void updateCaption(QWidget* window)
+        {
+            if (!window || !window->isWindow() ||
+                (window->windowType() != Qt::Window && !qobject_cast<QDialog*>(window)))
+                return;
+            const BOOL dark = m_dark ? TRUE : FALSE;
+            constexpr DWORD immersiveDarkMode = 20;
+            DwmSetWindowAttribute(reinterpret_cast<HWND>(window->winId()),
+                                  immersiveDarkMode, &dark, sizeof(dark));
+        }
+
         bool m_dark = false;
     };
     const bool isStudioTheme = themeName == "dark" || themeName == "light";
@@ -488,13 +505,22 @@ static int runApp(QCoreApplication* qtApp)
         fnCriticalExit(Main::tr("Failed to load theme '%1'").arg(themeName));
 
     vexoTheme()->setup();
-    const QColor bkgGradientStart = vexoTheme()->color(Theme::Color::View3d_BackgroundGradientStart);
-    const QColor bkgGradientEnd = vexoTheme()->color(Theme::Color::View3d_BackgroundGradientEnd);
-    GuiDocument::setDefaultGradientBackground({
-        QtGuiUtils::toPreferredColorSpace(bkgGradientStart),
-        QtGuiUtils::toPreferredColorSpace(bkgGradientEnd),
-        Aspect_GFM_VER
-    });
+    const auto updateBackground = [&] {
+        const QColor bkgGradientStart = vexoTheme()->color(Theme::Color::View3d_BackgroundGradientStart);
+        const QColor bkgGradientEnd = vexoTheme()->color(Theme::Color::View3d_BackgroundGradientEnd);
+        GuiDocument::setDefaultGradientBackground({
+            QtGuiUtils::toPreferredColorSpace(bkgGradientStart),
+            QtGuiUtils::toPreferredColorSpace(bkgGradientEnd),
+            Aspect_GFM_VER
+        });
+
+        const auto& bg = GuiDocument::defaultGradientBackground();
+        // Let the next Qt paint redraw visible views once. Hidden documents
+        // pick up the new background when their tab becomes visible.
+        for (auto doc : guiApp->guiDocuments())
+            doc->v3dView()->SetBgGradientColors(bg.color1, bg.color2, bg.fillStyle, false);
+    };
+    updateBackground();
 
     // Create MainWindow
     MainWindow mainWindow(guiApp.get());
@@ -519,11 +545,56 @@ static int runApp(QCoreApplication* qtApp)
 #endif
     appModule->settings()->resetAll();
     fnLoadAppSettings(appModule->settings());
+    // Defer style changes until the settings editor has finished handling input.
+    std::unique_ptr<Theme> inactiveTheme;
+    QTimer themeTimer;
+    themeTimer.setSingleShot(true);
+    QObject::connect(&themeTimer, &QTimer::timeout, &mainWindow, [&] {
+        const auto name = appModule->properties()->theme.valueName();
+        QString key = QString::fromUtf8(name.data(), int(name.size()));
+        if (key == "followSystem")
+            key = systemThemeKey();
+        if (key == themeName)
+            return;
+
+        // Settings expose only two resolved Studio themes.
+        if (!inactiveTheme)
+            inactiveTheme.reset(createTheme(key));
+        if (!inactiveTheme)
+            return;
+        themeName = key;
+        globalTheme.swap(inactiveTheme);
+        globalTheme->setup();
+        globalTheme->refreshIconsFrom(*inactiveTheme);
+        mainWindow.refreshSelectionStyles();
+        updateBackground();
+#ifdef Q_OS_WIN
+        captionFilter.setDark(key == "dark");
+#endif
+        for (auto window : QApplication::topLevelWidgets()) {
+            if (window->isVisible())
+                window->update();
+        }
+    });
+    if (args.themeName.isEmpty()) {
+        appModule->settings()->signalPropertyChanged.connectSlot(
+            [timer = QPointer<QTimer>(&themeTimer), theme = &appModule->properties()->theme](const Property* prop) {
+                if (timer && prop == theme)
+                    timer->start(0);
+            });
+    }
+
     RecentThumbnailRefresher recentThumbnailRefresher;
     QTimer::singleShot(0, &recentThumbnailRefresher, [&] {
         if (!args.listFilepathToOpen.empty())
             mainWindow.openDocumentsFromList(args.listFilepathToOpen);
         recentThumbnailRefresher.start();
+        // Rasterize the other appearance once, outside the switch itself.
+        if (args.themeName.isEmpty() && !inactiveTheme) {
+            inactiveTheme.reset(createTheme(globalTheme->isDark() ? "light" : "dark"));
+            inactiveTheme->prepareIcons();
+            inactiveTheme->prepareInterfaceIconsFrom(*globalTheme);
+        }
     });
     try {
         const int code = qtApp->exec();

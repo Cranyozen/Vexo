@@ -272,8 +272,8 @@ Si actif, la déflection utilisée pour la polygonisation de chaque arête sera 
         <translation>Suivre le système</translation>
     </message>
     <message>
-        <source>Choose the interface appearance. Changes take effect after restarting the application.</source>
-        <translation>Choisissez l&apos;apparence de l&apos;interface. La modification prend effet après le redémarrage de l&apos;application.</translation>
+        <source>Choose the interface appearance. Changes take effect immediately.</source>
+        <translation>Choisissez l&apos;apparence de l&apos;interface. La modification prend effet immédiatement.</translation>
     </message>
     <message>
         <location filename="../src/app/app_module_properties.cpp" line="43"/>

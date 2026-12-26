@@ -22,7 +22,7 @@ QTreeWidgetItem* WidgetModelTreeBuilder_Mesh::createTreeItem(const DocumentTreeN
     Expects(this->supportsDocumentTreeNode(node));
 
     auto treeItem = WidgetModelTreeBuilder::createTreeItem(node);
-    treeItem->setIcon(0, vexoTheme()->icon(Theme::Icon::ItemMesh));
+    treeItem->setIcon(0, liveThemeIcon(Theme::Icon::ItemMesh));
     return treeItem;
 }
 

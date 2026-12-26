@@ -228,7 +228,7 @@ void MainWindow::onOperationFinished(bool ok, const QString &msg)
         QtWidgetsUtils::asyncMsgBoxCritical(this, tr("Error"), msg);
 }
 
-void MainWindow::onGuiDocumentAdded(GuiDocument* guiDoc)
+static void configureHighlightStyle(GuiDocument* guiDoc)
 {
     auto gfxScene = guiDoc->graphicsScene();
     // Configure highlighting aspect
@@ -246,7 +246,12 @@ void MainWindow::onGuiDocumentAdded(GuiDocument* guiDoc)
         fillArea->SetInteriorColor(fillAreaColor);
         Graphic3d_MaterialAspect fillMaterial(Graphic3d_NOM_PLASTER);
         fillMaterial.SetColor(fillAreaColor);
-        //fillMaterial.SetTransparency(0.1f);
+        // Compensate for the plaster material attenuating the selection tint.
+        // Keep the diffuse component so curved surfaces retain their shading.
+        constexpr double emission = 0.40;
+        fillMaterial.SetEmissiveColor(Quantity_Color(
+            emission * fillAreaColor.Red(), emission * fillAreaColor.Green(),
+            emission * fillAreaColor.Blue(), Quantity_TOC_RGB));
         fillArea->SetFrontMaterial(fillMaterial);
         fillArea->SetBackMaterial(fillMaterial);
         drawer->SetDisplayMode(AIS_Shaded);
@@ -255,8 +260,9 @@ void MainWindow::onGuiDocumentAdded(GuiDocument* guiDoc)
     fnConfigureHighlightStyle(gfxScene->drawerHighlight(Prs3d_TypeOfHighlight_LocalSelected).get());
     for (auto kind : { Prs3d_TypeOfHighlight_LocalDynamic, Prs3d_TypeOfHighlight_LocalSelected }) {
         auto style = gfxScene->drawerHighlight(kind);
-        const Quantity_Color color(kind == Prs3d_TypeOfHighlight_LocalDynamic
-                                   ? Quantity_NOC_GOLD : Quantity_NOC_TURQUOISE);
+        const Quantity_Color color = kind == Prs3d_TypeOfHighlight_LocalDynamic
+                ? Quantity_Color(Quantity_NOC_GOLD)
+                : QtGuiUtils::toPreferredColorSpace(vexoTheme()->color(Theme::Color::Graphic3d_AspectFillArea));
         style->SetZLayer(Graphic3d_ZLayerId_Top);
         style->SetDisplayMode(AIS_Shaded);
         style->SetColor(color);
@@ -265,7 +271,19 @@ void MainWindow::onGuiDocumentAdded(GuiDocument* guiDoc)
         style->SetWireAspect(style->LineAspect());
     }
     fnConfigureHighlightStyle(gfxScene->drawerHighlight(Prs3d_TypeOfHighlight_Selected).get());
+}
 
+void MainWindow::refreshSelectionStyles()
+{
+    for (auto doc : m_guiApp->guiDocuments()) {
+        configureHighlightStyle(doc);
+        doc->graphicsScene()->refreshSelectionHighlight();
+    }
+}
+
+void MainWindow::onGuiDocumentAdded(GuiDocument* guiDoc)
+{
+    configureHighlightStyle(guiDoc);
     this->updateCurrentPage();
     this->updateControlsActivation();
 }

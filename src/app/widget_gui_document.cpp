@@ -512,6 +512,24 @@ static QIcon toolbarIcon(Theme::Icon icon)
     return vexoTheme()->interfaceIcon(":/images/toolbar/" + resource + ".svg");
 }
 
+void WidgetGuiDocument::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() != QEvent::StyleChange)
+        return;
+    for (auto button : findChildren<ButtonFlat*>()) {
+        const auto role = button->property("viewIcon");
+        if (!role.isValid())
+            continue;
+        button->setIcon(toolbarIcon(Theme::Icon(role.toInt())));
+        button->setHoverBrush(vexoTheme()->color(Theme::Color::ButtonView3d_Hover));
+        button->setCheckedBrush(vexoTheme()->color(Theme::Color::ButtonView3d_Checked));
+        if (!m_qtOccView->supportsWidgetOpacity())
+            button->setBackgroundBrush(vexoTheme()->color(Theme::Color::ButtonView3d_Background));
+        button->update();
+    }
+}
+
 ButtonFlat* WidgetGuiDocument::createViewBtn(QWidget* parent, Theme::Icon icon, const QString& tooltip) const
 {
     const QColor bkgndColor =
@@ -525,6 +543,7 @@ ButtonFlat* WidgetGuiDocument::createViewBtn(QWidget* parent, Theme::Icon icon, 
     btn->setBackgroundBrush(bkgndColor);
     btn->setCheckedBrush(vexoTheme()->color(Theme::Color::ButtonView3d_Checked));
     btn->setHoverBrush(vexoTheme()->color(Theme::Color::ButtonView3d_Hover));
+    btn->setProperty("viewIcon", int(icon));
     btn->setIcon(toolbarIcon(icon));
     btn->setIconSize(BarIcons::size);
     btn->setFixedSize(QSize{40, 40});
@@ -544,8 +563,7 @@ QMenu* WidgetGuiDocument::createViewMenu(QWidget* parent) const
 
     auto menu = new QMenu(parent);
     menu->setStyle(menuStyle);
-    const QString strPanelBkgndColor = this->panelBackgroundColor().name(QColor::HexArgb);
-    menu->setStyleSheet(QString("QMenu { background:%1; border: 0px }").arg(strPanelBkgndColor));
+    menu->setStyleSheet(QStringLiteral("QMenu { border: 0px }"));
     menu->setWindowFlags(menu->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     if (m_qtOccView->supportsWidgetOpacity())
         menu->setAttribute(Qt::WA_TranslucentBackground);
@@ -594,6 +612,7 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
         auto action = menu->addAction(toolbarIcon(btnData.icon), btnData.text);
         QObject::connect(action, &QAction::triggered, this, [=]{
             m_guiDoc->setViewCameraOrientation(btnData.proj, GuiDocument::ViewOrientationFlag_FitAll);
+            menuBtn->setProperty("viewIcon", int(btnData.icon));
             menuBtn->setIcon(action->icon());
             menuBtn->setToolTip(strTemplateTooltip.arg(btnData.text));
             menuBtn->setData(int(btnData.proj));

@@ -17,6 +17,8 @@ class TestTheme : public QObject {
 private slots:
     void AppearanceSettings_test();
     void LightTheme_test();
+    void SwitchTheme_test();
+    void RefreshSelectionHighlight_test();
     void RecentThumbnailRefresh_test();
     void ThumbnailFraming_test();
     void initTestCase();

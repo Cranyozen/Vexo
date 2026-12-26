@@ -1,14 +1,15 @@
 /* Studio light palette. All geometry and typography come from studio.qss. */
 QLineEdit, QSpinBox, QDoubleSpinBox { background: #ffffff; }
-QWidget { color: #1b2f40; selection-background-color: #2563eb; selection-color: #ffffff; }
-QMainWindow, QDialog, #centralWidget, #widget_MainHome, QMenuBar { background: #f3f6fa; }
+QTreeView { selection-background-color: #dbeafe; selection-color: #1e3a8a; }
+QTreeView::branch:selected { background: #dbeafe; }
+QMenuBar { background: #f3f6fa; }
 QToolTip { background: #ffffff; color: #172b3c; border-color: #cbd7e2; }
 QMenuBar { border-bottom-color: #dce5ee; }
 QMenu { background: #ffffff; border-color: #d3deea; }
 QMenu::separator { background: #e4ebf2; }
 QMenuBar::item:selected, QMenu::item:selected { background: #e8f0ff; color: #1e40af; }
 QMenuBar::item:pressed { background: #d6e4fb; }
-QMenu::item:disabled, QWidget:disabled { color: #97a5b4; }
+QMenu::item:disabled { color: #97a5b4; }
 QComboBoxPrivateContainer { background: #ffffff; }
 QComboBox QAbstractItemView { background: #ffffff; border-color: #d3deea; selection-background-color: #dbeafe; selection-color: #1e3a8a; }
 QComboBox QAbstractItemView::item { background: #ffffff; }
@@ -60,7 +61,6 @@ QTreeView::item:selected, QListView::item:selected, QTableView::item:selected { 
 QHeaderView::section { background: #eef3f8; color: #496076; border-bottom-color: #e0e8f0; }
 QSplitter::handle { background: #dbe4ed; }
 QSplitter::handle:hover { background: #6ea8e8; }
-QScrollBar { background: transparent; }
 QScrollBar::handle { background: #c3cfdb; }
 QScrollBar::handle:hover { background: #9aadbe; }
 QScrollBar::handle:pressed { background: #2563eb; }

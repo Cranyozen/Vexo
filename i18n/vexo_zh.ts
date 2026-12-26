@@ -38,8 +38,8 @@
         <translation>跟随系统</translation>
     </message>
     <message>
-        <source>Choose the interface appearance. Changes take effect after restarting the application.</source>
-        <translation>选择界面外观。更改将在重启应用后生效。</translation>
+        <source>Choose the interface appearance. Changes take effect immediately.</source>
+        <translation>选择界面外观。更改立即生效。</translation>
     </message>
     <message>
         <location filename="../src/app/app_module_properties.cpp" line="43"/>

@@ -281,6 +281,17 @@ GraphicsOwnerPtr GraphicsScene::firstSelectedOwner() const
     return {};
 }
 
+void GraphicsScene::refreshSelectionHighlight()
+{
+    if (this->selectedCount() == 0)
+        return;
+
+    // Rebuild cached presentations without changing selection owners or
+    // emitting selection signals. Qt schedules the view repaint separately.
+    d->m_aisContext->UnhilightSelected(false);
+    d->m_aisContext->HilightSelected(false);
+}
+
 void GraphicsScene::clearSelection()
 {
     const bool onEntryOwnerSelected = !this->firstSelectedOwner().IsNull();

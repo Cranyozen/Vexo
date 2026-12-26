@@ -63,6 +63,7 @@ private:
     void layoutWidgetPanel(QWidget* panel);
     void layoutWidgetPanels();
 
+    void changeEvent(QEvent* event) override;
     ButtonFlat* createViewBtn(QWidget* parent, Theme::Icon icon, const QString& tooltip) const;
     QMenu* createViewMenu(QWidget* parent) const;
     static void popupViewMenu(QMenu* menu, const ButtonFlat* btnMenu, const QWidget* container);

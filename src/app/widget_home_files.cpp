@@ -333,11 +333,7 @@ public:
         : ListHelper::ItemDelegate(widget),
           m_widget(widget),
           m_zoom(zoom)
-    {
-        m_previewBackground = QPixmap(vexoTheme()->isDark()
-                ? QStringLiteral(":/images/preview/background-dark.svg")
-                : QStringLiteral(":/images/preview/background-light.svg"));
-    }
+    {}
 
 protected:
     void paint(QPainter* painter, const QStyleOptionViewItem& opt, const QModelIndex& index) const override
@@ -403,7 +399,7 @@ protected:
             previewPath.addRoundedRect(dst, 8, 8);
             painter->save();
             painter->setClipPath(previewPath, Qt::IntersectClip);
-            painter->drawPixmap(dst, m_previewBackground);
+            painter->drawPixmap(dst, vexoTheme()->isDark() ? m_darkBackground : m_lightBackground);
             painter->drawPixmap(dst, item->preview);
             painter->restore();
             painter->setPen(QPen(themeColor(Theme::Color::HomeCard_Border), 1));
@@ -446,7 +442,8 @@ protected:
 private:
     WidgetHomeFiles* m_widget = nullptr;
     const QVariantAnimation& m_zoom;
-    QPixmap m_previewBackground;
+    QPixmap m_darkBackground{":/images/preview/background-dark.svg"};
+    QPixmap m_lightBackground{":/images/preview/background-light.svg"};
 };
 
 } // namespace

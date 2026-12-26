@@ -149,7 +149,7 @@ WidgetModelTree::WidgetModelTree(QWidget* widget)
     auto modelTreeBtns = new ItemViewButtons(m_ui->treeWidget_Model, this);
     constexpr int idBtnRemove = 1;
     modelTreeBtns->addButton(
-        idBtnRemove, vexoTheme()->icon(Theme::Icon::Cross), tr("Remove from document")
+        idBtnRemove, liveThemeIcon(Theme::Icon::Cross), tr("Remove from document")
     );
     modelTreeBtns->setButtonDetection(
         idBtnRemove, Internal::TreeItemTypeRole, QVariant{Internal::TreeItemType_DocumentEntity}

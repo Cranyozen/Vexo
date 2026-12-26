@@ -34,6 +34,7 @@ class MainWindow : public QMainWindow {
 public:
     MainWindow(GuiApplication* guiApp, QWidget* parent = nullptr);
     ~MainWindow();
+    void refreshSelectionStyles();
 
     // Opens the documents referenced by `listFilePath`
     // Each file path is forwarded to the document asynchronous loading/import mechanism

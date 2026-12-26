@@ -35,7 +35,7 @@ QTreeWidgetItem* WidgetModelTreeBuilder::createTreeItem(const DocumentPtr& doc)
 {
     auto treeItem = new QTreeWidgetItem;
     treeItem->setText(0, WidgetModelTreeBuilder::labelText(to_QString(doc->name())));
-    treeItem->setIcon(0, vexoTheme()->icon(Theme::Icon::File));
+    treeItem->setIcon(0, liveThemeIcon(Theme::Icon::File));
     treeItem->setToolTip(0, filepathTo<QString>(doc->filePath()));
     return treeItem;
 }

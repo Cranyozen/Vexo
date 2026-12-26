@@ -1,14 +1,7 @@
 /* Shared Studio layout and default dark colors. */
 QFrame[frameShape="5"] { color: gray; margin-top: 2px; margin-bottom: 2px; }
 QAbstractItemView { show-decoration-selected: 1; }
-QWidget {
-    font-family: "Microsoft YaHei UI";
-    font-size: 9pt;
-    color: #e1e8f0;
-    selection-background-color: #245952;
-    selection-color: white;
-}
-QMainWindow, QDialog, #centralWidget, #widget_MainHome, QMenuBar { background: #151a21; }
+QMenuBar { background: #151a21; }
 QToolTip { background: #10151c; color: white; border: 1px solid #465363; padding: 6px; }
 QMenuBar { padding: 3px 6px; spacing: 2px; border-bottom: 1px solid #303945; }
 QMenuBar::item { padding: 5px 10px; border-radius: 5px; }
@@ -21,7 +14,7 @@ QMenu::item { padding: 6px 26px 6px 10px; border-radius: 4px; }
 QMenu::separator { height: 1px; background: #394453; margin: 4px 7px; }
 QMenuBar::item:selected, QMenu::item:selected { background: #324251; color: white; }
 QMenuBar::item:pressed { background: #254b49; }
-QMenu::item:disabled, QWidget:disabled { color: #8693a4; }
+QMenu::item:disabled { color: #8693a4; }
 
 /* Forms and settings */
 QComboBox { combobox-popup: 0; }
@@ -100,6 +93,8 @@ QTreeView, QListView, QTableView, QTextEdit {
     border: 0;
     gridline-color: #303946;
 }
+QTreeView { selection-background-color: #234944; selection-color: #9bf1df; }
+QTreeView::branch:selected { background: #234944; }
 QTreeView::item { min-height: 30px; border-radius: 0; }
 QTreeView::item:hover, QListView::item:hover, QTableView::item:hover { background: #2b3644; }
 QTreeView::item:selected, QListView::item:selected, QTableView::item:selected {
@@ -109,7 +104,7 @@ QTreeView::item:selected, QListView::item:selected, QTableView::item:selected {
 QHeaderView::section { background: #222b36; color: #b4c2d3; border: 0; padding: 5px; }
 QSplitter::handle { background: #303946; }
 QSplitter::handle:hover { background: #458f84; }
-QScrollBar { border: 0; background: #161c24; }
+QScrollBar { border: 0; }
 QScrollBar:vertical { width: 12px; }
 QScrollBar:horizontal { height: 12px; }
 QScrollBar::handle { background: #465465; border-radius: 4px; margin: 2px; }

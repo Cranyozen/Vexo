@@ -19,6 +19,9 @@
 #include "ui_dialog_options.h"
 
 #include <QtCore/QSettings>
+#include <QMap>
+#include <QScrollBar>
+#include <QTimer>
 #include <QtGui/QStandardItemModel>
 #include <QtWidgets/QAbstractSpinBox>
 #include <QtWidgets/QComboBox>
@@ -149,7 +152,7 @@ DialogOptions::DialogOptions(Settings* settings, QWidget* parent)
         constexpr int idBtnRestore = 1;
         treeViewBtns->addButton(
                     idBtnRestore,
-                    vexoTheme()->icon(Theme::Icon::Reload),
+                    liveThemeIcon(Theme::Icon::Reload),
                     tr("Restore default values")
         );
         treeViewBtns->setButtonDetection(idBtnRestore, -1, {});
@@ -173,6 +176,8 @@ DialogOptions::DialogOptions(Settings* settings, QWidget* parent)
             QtGuiUtils::FontChange(m_ui->listWidget_Settings->font())
             .bold(true).scalePointSizeF(1.7);
 
+    auto list = m_ui->listWidget_Settings;
+    QMap<int, Property*> properties;
     for (int iGroup = 0; iGroup < settings->groupCount(); ++iGroup) {
         const Settings::GroupIndex indexGroup(iGroup);
         const QString titleGroup = to_QString(settings->groupTitle(indexGroup));
@@ -197,16 +202,55 @@ DialogOptions::DialogOptions(Settings* settings, QWidget* parent)
                 if (!property->isUserVisible())
                     continue;
 
-                auto widget = this->createEditor(property, nullptr);
+                properties.insert(list->count(), property);
                 auto listItemSetting = new QListWidgetItem;
                 listItemSetting->setData(ItemSettingNodeId_Role, toSettingNodeId(indexSection));
-                listItemSetting->setSizeHint(widget->sizeHint());
-                m_ui->listWidget_Settings->addItem(listItemSetting);
-                m_ui->listWidget_Settings->setItemWidget(listItemSetting, widget);
-                m_mapSettingEditor.insert({ property, widget });
+                // Reserve space until the row approaches the viewport.
+                const int lines = property->description().empty() ? 4 : 6;
+                listItemSetting->setSizeHint(QSize(0, lines * list->fontMetrics().height()));
+                list->addItem(listItemSetting);
             } // endfor(setting)
         } // endfor(section)
     }
+
+    // Stylesheet changes repolish even offscreen editors. Keep a small
+    // margin around the viewport and retain measured heights when recycling.
+    auto populate = new QTimer(this);
+    populate->setSingleShot(true);
+    connect(populate, &QTimer::timeout, this, [this, list, properties, populate] {
+        const QRect area = list->viewport()->rect().adjusted(0, -100, 0, 100);
+        QList<int> rows;
+        for (auto it = properties.cbegin(); it != properties.cend(); ++it) {
+            auto item = list->item(it.key());
+            auto editor = list->itemWidget(item);
+            const auto rect = list->visualItemRect(item);
+            if (rect.bottom() >= area.top() && rect.top() <= area.bottom()) {
+                if (!editor)
+                    rows.append(it.key());
+            }
+            else if (editor && !editor->isAncestorOf(QApplication::focusWidget())
+                     && !editor->hasFocus() && !editor->findChild<QDialog*>()) {
+                m_mapSettingEditor.erase(it.value());
+                list->removeItemWidget(item);
+            }
+        }
+        for (int row : rows) {
+            auto property = properties.value(row);
+            auto widget = createEditor(property, nullptr);
+            auto item = list->item(row);
+            item->setSizeHint(widget->sizeHint());
+            list->setItemWidget(item, widget);
+            m_mapSettingEditor.emplace(property, widget);
+        }
+        if (!rows.isEmpty()) {
+            list->doItemsLayout();
+            populate->start(0); // Actual heights can expose additional rows.
+        }
+    });
+    auto schedule = [populate] { populate->start(0); };
+    connect(list->verticalScrollBar(), &QScrollBar::valueChanged, populate, schedule);
+    connect(list->verticalScrollBar(), &QScrollBar::rangeChanged, populate, schedule);
+    schedule();
 
     // Enable/disable editor widget when the corresponding setting status is changed
     m_connSettingsEnabled = settings->signalEnabled.connectSlot([=](const Property* setting, bool on) {

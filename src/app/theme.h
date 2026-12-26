@@ -9,6 +9,7 @@
 #include <QtGui/QIcon>
 #include <QtGui/QPixmap>
 #include <QtCore/QString>
+#include <QHash>
 class QComboBox;
 
 namespace Vexo {
@@ -100,14 +101,22 @@ public:
     QIcon interfaceIcon(const QString& resourcePath, bool checkable = false) const;
     virtual QColor color(Color role) const = 0;
 
+    void refreshIconsFrom(const Theme& previous) const;
+    virtual void prepareIcons() {}
+    void prepareInterfaceIconsFrom(const Theme& source);
     virtual void setup() = 0;
     virtual void setupHeaderComboBox(QComboBox* cb) = 0;
+
+private:
+    mutable QHash<QPair<QString, bool>, QIcon> m_interfaceIcons;
 
 protected:
     Theme() = default;
     friend Theme* vexoTheme();
 };
 
+// For item views that retain icons across application style changes.
+QIcon liveThemeIcon(Theme::Icon role);
 Theme* createTheme(const QString& key);
 Theme* vexoTheme();
 
