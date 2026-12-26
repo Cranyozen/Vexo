@@ -4,6 +4,7 @@ param(
     [string]$Version = '',
     [switch]$KeepArtifacts,
     [switch]$SkipDesktopShortcut,
+    [switch]$SkipViewerCheck,
     [switch]$SkipAssociations
 )
 $ErrorActionPreference = 'Stop'
@@ -76,7 +77,7 @@ function Test-RegKey([string]$SubKey) {
 }
 
 function Invoke-Installer([string[]]$Arguments, [string]$Label, [int]$TimeoutSeconds = 240) {
-    $process = Start-Process -FilePath $installerPath -ArgumentList $Arguments -PassThru
+    $process = Start-Process -FilePath $installerPath -ArgumentList $Arguments -WindowStyle Hidden -PassThru
     if (!$process.WaitForExit($TimeoutSeconds * 1000)) {
         try { $process.Kill($true) } catch {}
         throw "$Label timed out"
@@ -131,6 +132,7 @@ function Wait-Until([scriptblock]$Condition, [double]$Seconds, [string]$What) {
     if (!(& $Condition)) { throw "Timed out waiting for $What" }
 }
 
+$testOwnsState = $false
 function Remove-InstallerState {
     # Best-effort cleanup used when an assertion fails midway.
     if (!$uninstallStarted -and (Test-Path -LiteralPath (Join-Path $installDir 'uninstall.exe') -PathType Leaf)) {
@@ -139,34 +141,27 @@ function Remove-InstallerState {
             if ($purgeData) { $args += '/PURGEDATA' }
             Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList $args -WindowStyle Hidden | Out-Null
             $deadline = (Get-Date).AddSeconds(45)
-            while ((Get-Date) -lt $deadline -and ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $targetRoot))) {
+            while ((Get-Date) -lt $deadline -and (Test-Path -LiteralPath (Join-Path $installDir 'uninstall.exe'))) {
                 Start-Sleep -Milliseconds 250
             }
         } catch {}
     }
     Remove-Item -LiteralPath $targetRoot -Recurse -Force -ErrorAction SilentlyContinue
     try {
-        foreach ($sub in @($uninstallKey, 'Software\Vexo', 'Software\Classes\Vexo.Model', $settingsKey)) {
-            $hkcu.DeleteSubKeyTree($sub, $false)
-        }
-        $key = $hkcu.OpenSubKey('Software\RegisteredApplications', $true)
-        if ($key) { try { $key.DeleteValue('Vexo', $false) } finally { $key.Dispose() } }
-        $reg = $hkcu.OpenSubKey('Software\Classes', $true)
-        if ($reg) {
+        $hkcu.DeleteSubKeyTree($uninstallKey, $false)
+        if ($purgeData) { $hkcu.DeleteSubKeyTree($settingsKey, $false) }
+        if (!$SkipAssociations) {
+            $hkcu.DeleteSubKeyTree('Software\Vexo', $false)
+            $hkcu.DeleteSubKeyTree('Software\Classes\Vexo.Model', $false)
+            $key = $hkcu.OpenSubKey('Software\RegisteredApplications', $true)
+            if ($key) { try { $key.DeleteValue('Vexo', $false) } finally { $key.Dispose() } }
             foreach ($ext in $extensions) {
-                $openWith = $reg.OpenSubKey("$ext\OpenWithProgids", $true)
+                $openWith = $hkcu.OpenSubKey("Software\Classes\$ext\OpenWithProgids", $true)
                 if ($openWith) {
-                    try {
-                        foreach ($id in @('Vexo.Model', "Vexo.Model$ext")) {
-                            $openWith.DeleteValue($id, $false)
-                        }
-                    } finally { $openWith.Dispose() }
-                }
-                foreach ($id in @('Vexo.Model', "Vexo.Model$ext")) {
-                    $reg.DeleteSubKeyTree("Vexo.Model$ext", $false)
+                    try { $openWith.DeleteValue('Vexo.Model', $false) }
+                    finally { $openWith.Dispose() }
                 }
             }
-            $reg.Dispose()
         }
     } catch {}
     Remove-Item -LiteralPath $desktopLink -Force -ErrorAction SilentlyContinue
@@ -187,6 +182,13 @@ try {
         if (Test-Path -LiteralPath $path) { throw "Existing Vexo shortcut found at $path; run installer tests in a clean environment" }
     }
 
+    if (!$SkipAssociations) {
+        if (Test-RegValue 'Software\RegisteredApplications' 'Vexo') { throw 'Existing Vexo registration' }
+        foreach ($ext in $extensions) {
+            if (Test-RegValue "Software\Classes\$ext\OpenWithProgids" 'Vexo.Model') { throw "Existing Vexo association for $ext" }
+        }
+    }
+    $testOwnsState = $true
     Write-Host "Testing $installerPath (version $Version)"
     Write-Host "Install target: $installDir"
 
@@ -257,7 +259,10 @@ try {
 
     # 6. Installed executables work.
     $vexoExe = Join-Path $installDir 'vexo.exe'
-    Assert-True ((Invoke-Hidden $vexoExe @('--version') $installDir) -eq 0) 'installed vexo.exe --version'
+    if (!$SkipViewerCheck) {
+        Assert-True ((Invoke-Hidden $vexoExe @('--version') $installDir) -eq 0) 'installed vexo.exe --version'
+        Write-Host '  installed viewer starts'
+    }
     $convExe = Join-Path $installDir 'vexo-conv.exe'
     if (Test-Path -LiteralPath $convExe -PathType Leaf) {
         Assert-True ((Invoke-Hidden $convExe @('--version') $installDir) -eq 0) 'installed vexo-conv.exe --version'
@@ -265,7 +270,6 @@ try {
         Assert-True ((Test-Path -LiteralPath $convertedStl -PathType Leaf) -and ((Get-Item -LiteralPath $convertedStl).Length -gt 0)) 'converted STL output'
         Write-Host '  installed converter works'
     }
-    Write-Host '  installed viewer starts'
 
     # 7. Reinstall/upgrade in place using the registered install location.
     $stale = Join-Path $installDir 'stale-user-file.txt'
@@ -276,7 +280,9 @@ try {
     $code = Invoke-Installer -Label 'upgrade' -Arguments $upgradeArgs
     Show-LogIfFailed $upgradeLog $code 'upgrade'
     Assert-True ($code -eq 0) 'silent upgrade must succeed'
-    Assert-True (-not (Test-Path -LiteralPath $stale)) 'upgrade should replace the installation directory cleanly'
+    Assert-True ((Get-Content -LiteralPath $stale -Raw).Trim() -eq 'old') 'upgrade preserves user files'
+    Assert-True (-not (Select-String -LiteralPath (Join-Path $installDir 'install-manifest.txt') -SimpleMatch 'stale-user-file.txt')) 'user files stay unmanaged'
+    Remove-Item -LiteralPath $stale
     Assert-True (Test-Path -LiteralPath $vexoExe -PathType Leaf) 'upgrade keeps vexo.exe'
     Assert-True ([string]::Equals((Get-RegValue $uninstallKey 'InstallLocation'), $installDir, [StringComparison]::OrdinalIgnoreCase)) 'upgrade keeps InstallLocation'
     if (!$SkipDesktopShortcut) {
@@ -284,6 +290,39 @@ try {
     }
     Assert-True (Test-Shortcut $startMenuLink $vexoExe $installDir) 'upgrade keeps Start Menu shortcut'
     Write-Host '  upgrade in place works'
+
+    # Model an older install while the current install owns the shared registry and links.
+    $oldDir = Join-Path $targetRoot 'old'
+    $oldManifest = Join-Path $oldDir 'install-manifest.txt'
+    $oldUninstaller = Join-Path $oldDir 'uninstall.exe'
+    $blocked = Join-Path $oldDir 'blocked.dll'
+    $personal = Join-Path $oldDir 'personal.step'
+    New-Item -ItemType Directory -Path $oldDir | Out-Null
+    Copy-Item -LiteralPath (Join-Path $installDir 'uninstall.exe') -Destination $oldUninstaller
+    Set-Content -LiteralPath (Join-Path $oldDir 'vexo.exe') -Value 'old'
+    Set-Content -LiteralPath $personal -Value 'keep'
+    function Invoke-OldUninstall {
+        # Run a disposable copy synchronously to observe the worker's exit status.
+        $worker = Join-Path $targetRoot ([guid]::NewGuid().ToString() + '.exe')
+        Copy-Item -LiteralPath $oldUninstaller -Destination $worker
+        Invoke-Hidden $worker @('/uninstall', '/fromtemp', '/S', ('/D=' + (Quote-Arg $oldDir))) $targetRoot
+    }
+    Assert-True ((Invoke-OldUninstall) -ne 0) 'missing manifest must stop uninstall'
+    Assert-True (Test-Path -LiteralPath (Join-Path $oldDir 'vexo.exe')) 'missing manifest keeps application'
+    Set-Content -LiteralPath $oldManifest -Encoding Unicode -Value @('vexo.exe', 'blocked.dll', 'uninstall.exe')
+    New-Item -ItemType Directory -Path $blocked | Out-Null
+    Assert-True ((Invoke-OldUninstall) -ne 0) 'unexpected directory must fail file deletion'
+    Assert-True ((Test-Path $oldManifest) -and (Test-Path $oldUninstaller)) 'failed uninstall keeps retry files'
+    Remove-Item -LiteralPath $blocked
+    Assert-True ((Invoke-OldUninstall) -eq 0) 'retry succeeds'
+    Assert-True ((Test-Path $personal) -and !(Test-Path $oldUninstaller)) 'retry removes only managed files'
+    Assert-True ((Get-RegValue $uninstallKey 'InstallLocation') -eq $installDir) 'current registration survives'
+    Assert-True (Test-Shortcut $startMenuLink $vexoExe $installDir) 'current Start Menu shortcut survives'
+    Assert-True (Test-Shortcut $uninstallLinks[0].FullName (Join-Path $installDir 'uninstall.exe') $installDir) 'current uninstall link survives'
+    if (!$SkipDesktopShortcut) {
+        Assert-True (Test-Shortcut $desktopLink $vexoExe $installDir) 'current desktop shortcut survives'
+    }
+    Write-Host '  missing manifest, failed deletion, retry and ownership checks passed'
 
     # 8. Optional removal of settings and caches, only when no real user data exists.
     $purgeData = -not (Test-Path -LiteralPath $localData) -and -not (Test-Path -LiteralPath $roamingData) -and
@@ -348,7 +387,7 @@ try {
     Write-Host "Installer tests failed. Logs were saved in $artifacts"
     throw
 } finally {
-    Remove-InstallerState
+    if ($testOwnsState) { Remove-InstallerState }
     if ($oldQtBoxes -eq $null) {
         Remove-Item Env:QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES -ErrorAction SilentlyContinue
     } else {

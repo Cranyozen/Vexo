@@ -612,25 +612,45 @@ bool DeleteFileWithRetry(const std::wstring& path)
     return false;
 }
 
-void RemoveVexoShortcuts(bool desktop, bool startMenu, bool uninstallLink)
+static bool ShortcutTargets(const std::wstring& path, const std::wstring& target)
 {
-    if (desktop) {
-        const std::wstring link = DesktopLink();
-        if (!link.empty() && FileExists(link))
+    IShellLinkW* link = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IShellLinkW, reinterpret_cast<void**>(&link))))
+        return false;
+    IPersistFile* file = nullptr;
+    wchar_t actual[32768]{};
+    if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&file)))) {
+        if (SUCCEEDED(file->Load(path.c_str(), STGM_READ)) &&
+            link->GetPath(actual, static_cast<int>(std::size(actual)), nullptr, SLGP_RAWPATH) != S_OK)
+            actual[0] = 0;
+        file->Release();
+    }
+    link->Release();
+    return actual[0] && SamePath(actual, target);
+}
+
+void RemoveVexoShortcuts(bool desktop, bool startMenu, bool uninstallLink, const std::wstring& owner)
+{
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    auto removeOwned = [&](const std::wstring& link, const wchar_t* exe) {
+        if (!link.empty() && FileExists(link) &&
+            (owner.empty() || ShortcutTargets(link, JoinPath(owner, exe))))
             DeleteFileWithRetry(link);
+    };
+    if (desktop) {
+        removeOwned(DesktopLink(), L"vexo.exe");
     }
     const std::wstring folder = StartMenuFolder();
     if (!folder.empty()) {
         if (startMenu) {
             const std::wstring link = JoinPath(folder, std::wstring(kAppName) + L".lnk");
-            if (FileExists(link))
-                DeleteFileWithRetry(link);
+            removeOwned(link, L"vexo.exe");
         }
         if (uninstallLink) {
             for (const wchar_t* name : kUninstallLinkNames) {
                 const std::wstring link = JoinPath(folder, name);
-                if (FileExists(link))
-                    DeleteFileWithRetry(link);
+                removeOwned(link, kUninstallExe);
             }
         }
         for (int attempt = 0; attempt < 12; ++attempt) {
@@ -646,6 +666,8 @@ void RemoveVexoShortcuts(bool desktop, bool startMenu, bool uninstallLink)
             Sleep(80);
         }
     }
+    if (SUCCEEDED(init))
+        CoUninitialize();
 }
 
 bool CreateVexoShortcuts(const std::wstring& installDir, bool desktop, bool startMenu, std::wstring& error)

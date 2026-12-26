@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <set>
 #include <cwchar>
 
 namespace vexo {
@@ -273,7 +274,8 @@ bool ReadManifest(const std::wstring& dir, std::vector<std::wstring>& relativePa
     DWORD read = 0;
     const BOOL ok = ReadFile(handle, buffer.data(), static_cast<DWORD>(size.QuadPart), &read, nullptr);
     CloseHandle(handle);
-    if (!ok || read == 0)
+    if (!ok || read != size.QuadPart || read % sizeof(wchar_t) || buffer[0] != 0xFEFF ||
+        buffer[read / sizeof(wchar_t) - 1] != L'\n')
         return false;
     size_t count = read / sizeof(wchar_t);
     size_t start = (count > 0 && buffer[0] == 0xFEFF) ? 1 : 0;
@@ -283,14 +285,59 @@ bool ReadManifest(const std::wstring& dir, std::vector<std::wstring>& relativePa
         if (ch == L'\r')
             continue;
         if (ch == L'\n') {
-            if (!current.empty() && IsSafeRelativePath(current))
-                relativePaths.push_back(current);
+            if (!current.empty()) {
+                if (!IsSafeRelativePath(current) || EqualsNoCase(current, kManifestName) ||
+                    current.find(L'\0') != std::wstring::npos || current.find(L':') != std::wstring::npos)
+                    return false;
+                relativePaths.push_back(fs::path(current).generic_wstring());
+            }
             current.clear();
         } else {
             current.push_back(ch);
         }
     }
-    return true;
+    return std::find(relativePaths.begin(), relativePaths.end(), L"vexo.exe") != relativePaths.end()
+        && std::find(relativePaths.begin(), relativePaths.end(), kUninstallExe) != relativePaths.end();
+}
+
+bool PreserveExtraFiles(const fs::path& backup, const fs::path& staging, std::wstring& error)
+{
+    std::vector<std::wstring> files;
+    std::error_code ec;
+    if (fs::is_empty(backup, ec) && !ec)
+        return true;
+    if (!ReadManifest(backup.wstring(), files)) {
+        error = Loc(L"旧安装清单缺失或损坏，请选择空目录安装。",
+                    L"Missing or invalid install manifest. Choose an empty folder.",
+                    L"Manifeste absent ou invalide. Choisissez un dossier vide.");
+        return false;
+    }
+    const std::set<std::wstring> managed(files.begin(), files.end());
+    fs::recursive_directory_iterator it(backup, ec), end;
+    for (; !ec && it != end; it.increment(ec)) {
+        const auto relative = it->path().lexically_relative(backup);
+        const auto target = staging / relative;
+        const DWORD attrs = GetFileAttributesW(it->path().c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            ec = std::make_error_code(std::errc::operation_not_supported);
+            break;
+        }
+        if (attrs & FILE_ATTRIBUTE_DIRECTORY) {
+            fs::create_directory(target, ec);
+        } else if (relative != kManifestName && !managed.count(relative.generic_wstring())) {
+            // Never overwrite a user file with a newly introduced package file.
+            fs::copy_file(it->path(), target, fs::copy_options::none, ec);
+        }
+        if (ec)
+            break;
+    }
+    if (!ec)
+        return true;
+    error = std::wstring(Loc(L"无法保留原目录中的文件，已停止升级：",
+                             L"Upgrade stopped because existing files could not be preserved: ",
+                             L"Mise à niveau interrompue, impossible de conserver les fichiers : ")) +
+            FormatWin32Error(static_cast<DWORD>(ec.value()));
+    return false;
 }
 
 bool DeleteFileScheduled(const std::wstring& path, FileDeletionState& state)
@@ -301,7 +348,8 @@ bool DeleteFileScheduled(const std::wstring& path, FileDeletionState& state)
         if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
             return true;
     } else if (attributes & FILE_ATTRIBUTE_DIRECTORY) {
-        return true;
+        state.failures.push_back(path + L": " + FormatWin32Error(ERROR_DIRECTORY));
+        return false;
     } else {
         SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
         if (DeleteFileW(path.c_str())) {
@@ -321,47 +369,8 @@ bool DeleteFileScheduled(const std::wstring& path, FileDeletionState& state)
         LogLine(L"Failed to delete " + path + L": " + FormatWin32Error(error));
         return false;
     }
-    return true;
-}
-
-void DeleteTreeScheduled(const fs::path& root, FileDeletionState& state, std::vector<std::wstring>& directories)
-{
-    WIN32_FIND_DATAW data{};
-    const fs::path pattern = root / L"*";
-    HANDLE find = FindFirstFileW(pattern.c_str(), &data);
-    if (find == INVALID_HANDLE_VALUE)
-        return;
-    do {
-        if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0)
-            continue;
-        const fs::path child = root / data.cFileName;
-        if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            DeleteTreeScheduled(child, state, directories);
-            directories.push_back(child.wstring());
-        } else {
-            DeleteFileScheduled(child.wstring(), state);
-        }
-    } while (FindNextFileW(find, &data));
-    FindClose(find);
-}
-
-void CollectDirectories(const fs::path& root, std::vector<std::wstring>& directories)
-{
-    WIN32_FIND_DATAW data{};
-    const fs::path pattern = root / L"*";
-    HANDLE find = FindFirstFileW(pattern.c_str(), &data);
-    if (find == INVALID_HANDLE_VALUE)
-        return;
-    do {
-        if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0)
-            continue;
-        if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            const fs::path child = root / data.cFileName;
-            CollectDirectories(child, directories);
-            directories.push_back(child.wstring());
-        }
-    } while (FindNextFileW(find, &data));
-    FindClose(find);
+    state.failures.push_back(path + L": " + FormatWin32Error(GetLastError()));
+    return false;
 }
 
 std::wstring EnvOrKnown(const KNOWNFOLDERID& id, const wchar_t* envName)
@@ -553,6 +562,13 @@ OpResult InstallVexo(const InstallOptions& options, const ProgressFn& progress)
             return result;
         }
         haveBackup = true;
+        // The new manifest is already written, so copied files remain user-owned.
+        if (!PreserveExtraFiles(backup, staging, result.error)) {
+            if (!MoveFileExW(backup.c_str(), finalPath.c_str(), 0))
+                result.error += L"\n" + backup.wstring();
+            cleanupStaging();
+            return result;
+        }
     }
     if (!MoveFileExW(staging.c_str(), finalPath.c_str(), 0)) {
         const DWORD moveError = GetLastError();
@@ -700,10 +716,10 @@ OpResult UninstallVexo(const UninstallOptions& options, const ProgressFn& progre
     const std::wstring manifestPath = JoinPath(dir, kManifestName);
     std::vector<std::wstring> relativePaths;
     const bool hasManifest = DirExists(dir) && ReadManifest(dir, relativePaths) && !relativePaths.empty();
-    if (DirExists(dir) && !hasManifest && !IsVexoInstallDir(dir)) {
-        result.error = std::wstring(Loc(L"所选目录不是有效的 Vexo 安装目录，未删除任何文件：",
-                                        L"The selected folder is not a valid Vexo installation folder; no files were deleted: ",
-                                        L"Le dossier sélectionné n'est pas un dossier d'installation Vexo valide ; aucun fichier n'a été supprimé : ")) + dir;
+    if (DirExists(dir) && !hasManifest) {
+        result.error = std::wstring(Loc(L"安装清单缺失或损坏，未删除文件。请恢复清单或手动清理：",
+                                        L"Missing or invalid manifest. Restore it or clean up manually: ",
+                                        L"Manifeste absent ou invalide. Restaurez-le ou nettoyez manuellement : ")) + dir;
         LogLine(result.error);
         return result;
     }
@@ -715,42 +731,19 @@ OpResult UninstallVexo(const UninstallOptions& options, const ProgressFn& progre
         Report(progress, 2, std::wstring(Loc(L"已读取安装清单，共 ", L"Install manifest read: ",
                                              L"Manifeste d'installation lu : ")) + std::to_wstring(relativePaths.size()) +
                                  Loc(L" 个文件", L" files", L" fichiers"));
-    } else {
-        Report(progress, 2, Loc(L"未找到安装清单，将按专用安装目录清理全部内容",
-                                L"No install manifest found; cleaning the dedicated installation folder",
-                                L"Aucun manifeste d'installation ; nettoyage complet du dossier d'installation dédié"));
     }
     FileDeletionState state;
-
-    if (DirExists(dir)) {
-        if (hasManifest) {
-            size_t completed = 0;
-            for (const auto& relative : relativePaths) {
-                if (EqualsNoCase(relative, kManifestName))
-                    continue;
-                std::wstring native = relative;
-                for (auto& ch : native) {
-                    if (ch == L'/')
-                        ch = L'\\';
-                }
-                DeleteFileScheduled(JoinPath(dir, native), state);
-                ++completed;
-                Report(progress, 2 + static_cast<int>(completed * 68 / std::max<size_t>(relativePaths.size(), 1)));
-            }
-            DeleteFileScheduled(manifestPath, state);
-        } else {
-            // Without a manifest the directory is treated as a dedicated Vexo
-            // installation, so uninstall still removes everything inside it.
-            std::vector<std::wstring> fallbackDirs;
-            DeleteTreeScheduled(fs::path(dir), state, fallbackDirs);
-            std::sort(fallbackDirs.begin(), fallbackDirs.end(), [](const std::wstring& a, const std::wstring& b) {
-                return a.size() > b.size();
-            });
-            for (const auto& folder : fallbackDirs) {
-                SetFileAttributesW(folder.c_str(), FILE_ATTRIBUTE_NORMAL);
-                RemoveDirectoryW(folder.c_str());
-            }
+    if (hasManifest) {
+        size_t completed = 0;
+        for (const auto& relative : relativePaths) {
+            if (EqualsNoCase(relative, kUninstallExe))
+                continue;
+            DeleteFileScheduled((fs::path(dir) / relative).wstring(), state);
+            Report(progress, 2 + static_cast<int>(++completed * 68 / relativePaths.size()));
         }
+        // Keep both retry files until all ordinary files have been removed.
+        if (state.failures.empty() && DeleteFileScheduled(JoinPath(dir, kUninstallExe), state))
+            DeleteFileScheduled(manifestPath, state);
     }
 
     if (!state.failures.empty()) {
@@ -778,9 +771,12 @@ OpResult UninstallVexo(const UninstallOptions& options, const ProgressFn& progre
                                  L"Certains fichiers utilisés seront supprimés après le prochain redémarrage"));
     Report(progress, 74);
 
-    std::vector<std::wstring> directories;
-    if (DirExists(dir))
-        CollectDirectories(fs::path(dir), directories);
+    std::set<std::wstring> parents;
+    for (const auto& relative : relativePaths) {
+        for (auto parent = fs::path(relative).parent_path(); !parent.empty(); parent = parent.parent_path())
+            parents.insert((fs::path(dir) / parent).wstring());
+    }
+    std::vector<std::wstring> directories(parents.begin(), parents.end());
     std::sort(directories.begin(), directories.end(), [](const std::wstring& a, const std::wstring& b) {
         return a.size() > b.size();
     });
@@ -816,16 +812,16 @@ OpResult UninstallVexo(const UninstallOptions& options, const ProgressFn& progre
     }
     Report(progress, 85, Loc(L"正在清理 Vexo 快捷方式...", L"Removing Vexo shortcuts...",
                              L"Suppression des raccourcis Vexo..."));
-    RemoveVexoShortcuts(true, true, true);
-    Report(progress, 86, Loc(L"Vexo 快捷方式已清理", L"Vexo shortcuts removed",
-                             L"Raccourcis Vexo supprimés"));
-    if (!RemoveUninstallEntry(stepError)) {
+    const auto registered = ReadInstallInfo();
+    RemoveVexoShortcuts(true, true, true, dir);
+    const bool ownsEntry = !registered.installLocation.empty() && SamePath(registered.installLocation, dir);
+    if (ownsEntry && !RemoveUninstallEntry(stepError)) {
         if (result.error.empty())
             result.error = stepError;
         else
             result.error += L"\n" + stepError;
         ok = false;
-    } else {
+    } else if (ownsEntry) {
         Report(progress, 91, Loc(L"卸载注册表信息已移除", L"Uninstall registry entries removed",
                                  L"Entrées de désinstallation supprimées du registre"));
     }

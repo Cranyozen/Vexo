@@ -42,7 +42,7 @@
 - 文件打开方式：注册 23 个常用扩展名，ProgID `Vexo.Model`，写入 `OpenWithProgids` 与 `Software\Vexo\Capabilities`，不强行修改系统默认应用。
 - 升级：静默模式或交互向导检测到已有安装时沿用注册的安装位置，直接释放新版本到暂存目录后原子替换；快捷方式与关联按当前选项重建/更新或移除。
 - 卸载：`uninstall.exe` 先复制到 `%TEMP%\VexoUninstall-*.exe` 再重新启动，避免锁定安装目录中的原文件。卸载会先尝试关闭该目录下运行的 `vexo.exe`/`vexo-conv.exe`（交互模式询问，静默模式直接结束），按清单删除文件与空目录，清理本安装拥有的快捷方式、文件关联（含应用注册的 `Vexo.Model.<扩展名>` ProgID）与卸载条目，并删除临时副本。`/PURGEDATA` 额外清理 `%LOCALAPPDATA%\Fougue\Vexo`、`%APPDATA%\Fougue\Vexo` 与 `HKCU\Software\Fougue\Vexo`。
-- 无清单回退：若 `install-manifest.txt` 被删除但目录仍有 `vexo.exe`，卸载按专用安装目录递归删除其内容；若目录连 `vexo.exe` 都没有，则拒绝删除，避免误删任意目录。
+- 升级会保留旧清单以外的文件，遇到路径冲突会中止。已有非空安装目录缺少有效清单时，升级和卸载均会停止。请先恢复清单，或备份个人文件后手动清理。
 - 被占用的文件会通过 `MOVEFILE_DELAY_UNTIL_REBOOT` 安排重启后删除，并在卸载完成页提示；无法安排的删除错误会保留清单与卸载条目，便于重试。
 
 静默开关与示例见仓库根目录 `README.md`。未识别参数返回非零退出码；静默模式下错误写入 `/LOG=<文件>` 指定的 UTF-8 日志（如提供）。

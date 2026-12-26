@@ -369,7 +369,7 @@ bool ResolveUninstallDirectory(const ParsedArgs& args, std::wstring& installDir,
     // Prefer the directory containing uninstall.exe when it is a valid install,
     // even if the uninstall registry entry was removed or points elsewhere.
     const std::wstring moduleDir = ModuleDir();
-    if (IsVexoInstallDir(moduleDir))
+    if (IsVexoInstallDir(moduleDir) || FileExists(JoinPath(moduleDir, kUninstallExe)))
         return NormalizeInstallPath(moduleDir, installDir, error);
     const InstallInfo info = ReadInstallInfo();
     if (!info.installLocation.empty() && NormalizeInstallPath(info.installLocation, installDir, error))

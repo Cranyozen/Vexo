@@ -45,7 +45,7 @@ bool UnregisterFileAssociations(const std::wstring& installDir, bool& changed);
 bool DesktopShortcutExists();
 bool StartMenuShortcutExists();
 bool StartMenuUninstallShortcutExists();
-void RemoveVexoShortcuts(bool desktop, bool startMenu, bool uninstallLink);
+void RemoveVexoShortcuts(bool desktop, bool startMenu, bool uninstallLink, const std::wstring& owner = {});
 bool CreateVexoShortcuts(const std::wstring& installDir, bool desktop, bool startMenu, std::wstring& error);
 
 } // namespace vexo
