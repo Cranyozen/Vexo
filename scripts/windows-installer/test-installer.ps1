@@ -402,7 +402,7 @@ try {
     Assert-True (-not (Test-Path -LiteralPath $startMenuFolder)) 'uninstall removes the Start Menu folder'
     Assert-True (-not (Test-RegKey $uninstallKey)) 'uninstall removes the Uninstall registry key'
     if (!$SkipAssociations) {
-        Assert-True (-not (Test-RegKey 'Software\Vexo')) 'uninstall removes Vexo capabilities'
+        Assert-True (-not (Test-RegKey 'Software\Vexo\Capabilities')) 'uninstall removes Vexo capabilities'
         Assert-True (-not (Test-RegKey 'Software\Classes\Vexo.Model')) 'uninstall removes the ProgID'
         Assert-True (-not (Test-RegValue 'Software\RegisteredApplications' 'Vexo')) 'uninstall removes RegisteredApplications'
         foreach ($ext in $extensions) {

@@ -123,18 +123,7 @@ jobs:
         if errorlevel 1 exit /b 1
         cmake --build --preset windows-ci --parallel ${{steps.cpu-cores.outputs.count}}
 
-    - name: Execute Unit Tests
-      working-directory: ${{github.workspace}}/build
-      shell: cmd
-      run: |
-        set "TEMP=%CD%"
-        set "TMP=%CD%"
-        Release\test-vexo.exe -o utests-output.txt
-        set "test_status=%ERRORLEVEL%"
-        type utests-output.txt
-        exit /b %test_status%
-
-    - name: Package and verify Windows application
+    - name: Package Windows application
       shell: pwsh
       run: |
         $package = New-Item -ItemType Directory -Path build/deploy
@@ -148,6 +137,40 @@ jobs:
         Copy-Item -LiteralPath $crt.FullName -Destination .
         Set-Location $env:GITHUB_WORKSPACE
         ./scripts/windows-local/package.ps1 -Source build/deploy -Service build-service/TKService.dll -Destination $env:PACKAGE
+
+    # Even vexo.exe --version writes QSettings under HKCU\Software\Vexo.
+    # Verify installation on a clean profile before running Vexo or its tests.
+    - name: Build Windows installer (7z self-extracting)
+      shell: pwsh
+      run: |
+        $installer = ./scripts/windows-installer/build.ps1 -Source $env:PACKAGE -OutputDir installer
+        if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Windows installer was not produced' }
+        $named = Join-Path (Split-Path -Parent $installer) "$env:PACKAGE-Installer.exe"
+        Move-Item -LiteralPath $installer -Destination $named -Force
+        Write-Host "Installer: $named ($((Get-Item -LiteralPath $named).Length) bytes)"
+
+    - name: Verify Windows installer
+      shell: pwsh
+      run: |
+        $installer = Join-Path installer "$env:PACKAGE-Installer.exe"
+        if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Windows installer was not found' }
+        ./scripts/windows-installer/test-installer.ps1 -Installer $installer
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+    - name: Execute Unit Tests
+      working-directory: ${{github.workspace}}/build
+      shell: cmd
+      run: |
+        set "TEMP=%CD%"
+        set "TMP=%CD%"
+        Release\test-vexo.exe -o utests-output.txt
+        set "test_status=%ERRORLEVEL%"
+        type utests-output.txt
+        exit /b %test_status%
+
+    - name: Verify packaged Windows application
+      shell: pwsh
+      run: |
         Set-Location $env:PACKAGE
         if (!(Test-Path platforms/qwindows.dll)) { throw 'Missing Qt Windows plugin' }
         $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -165,23 +188,6 @@ jobs:
         }
         ./vexo-conv.exe --no-progress ../tests/inputs/cube.step -e ../build/check.stl
         if ($LASTEXITCODE -or !(Get-Item ../build/check.stl).Length) { throw 'STEP conversion failed' }
-
-    - name: Build Windows installer (7z self-extracting)
-      shell: pwsh
-      run: |
-        $installer = ./scripts/windows-installer/build.ps1 -Source $env:PACKAGE -OutputDir installer
-        if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Windows installer was not produced' }
-        $named = Join-Path (Split-Path -Parent $installer) "$env:PACKAGE-Installer.exe"
-        Move-Item -LiteralPath $installer -Destination $named -Force
-        Write-Host "Installer: $named ($((Get-Item -LiteralPath $named).Length) bytes)"
-
-    - name: Verify Windows installer
-      shell: pwsh
-      run: |
-        $installer = Join-Path installer "$env:PACKAGE-Installer.exe"
-        if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Windows installer was not found' }
-        ./scripts/windows-installer/test-installer.ps1 -Installer $installer
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
     - name: Upload Windows installer
       uses: actions/upload-artifact@v4
