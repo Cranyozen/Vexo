@@ -1230,6 +1230,10 @@ If activated, deflection used for the polygonalisation of each edge will be `Cho
 <context>
     <name>Vexo::IO::AssimpReaderI18N</name>
     <message>
+        <source>Invalid binary FBX header: spaces replace required NUL bytes. Re-export the original scene as binary FBX.</source>
+        <translation>二进制 FBX 文件头损坏，必要的零字节被替换成了空格。请从原始场景重新导出二进制 FBX 文件。</translation>
+    </message>
+    <message>
         <location filename="../src/io_assimp/io_assimp_reader.cpp" line="365"/>
         <source>LINE primitives not supported yet</source>
         <translation>尚不支持 LINE 基元</translation>

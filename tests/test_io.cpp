@@ -86,7 +86,7 @@ void TestIO::importModel_data()
     QTest::addColumn<QString>("filename");
     QTest::newRow("empty solid") << QStringLiteral("empty_solid.stl");
     QTest::newRow("PLY point list") << QStringLiteral("point_list.ply");
-    for (const char* name : { "cube.step", "cube.iges", "cube.brep", "cube.stla", "cube.stlb", "cube.obj" })
+    for (const char* name : { "cube.step", "cube.iges", "cube.brep", "cube.stla", "cube.stlb", "cube.obj", "blender-credit.ply" })
         QTest::newRow(name) << QString::fromLatin1(name);
 #if OCC_VERSION_HEX >= 0x070900
     QTest::newRow("UTF-16 OBJ") << QStringLiteral("utf16be.obj");

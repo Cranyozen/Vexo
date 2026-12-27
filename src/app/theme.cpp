@@ -865,12 +865,17 @@ QIcon liveThemeIcon(Theme::Icon role)
         }
         QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
         {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            return vexoTheme()->icon(m_role).pixmap(size, 1.0, mode, state);
+#else
             return vexoTheme()->icon(m_role).pixmap(size, mode, state);
+#endif
         }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override
         {
             // Forward the target window's scale instead of applying the screen scale again.
+            // Before Qt 6.8 QIcon passed the physical size to the engine.
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
             const QSize logicalSize = size / scale;
 #else

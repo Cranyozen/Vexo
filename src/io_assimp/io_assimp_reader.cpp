@@ -495,6 +495,20 @@ bool AssimpReader::readFile(const FilePath& filepath, TaskProgress* progress)
         return true;
     }
     if (!m_scene || (m_scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) || !m_scene->mRootNode) {
+        // Some broken exporters replace NUL bytes even inside compressed arrays.
+        // Replacing spaces globally would silently corrupt valid payload bytes.
+        if (extension == ".fbx") {
+            constexpr std::string_view damagedMagic = "Kaydara FBX Binary   \x1a ";
+            char header[damagedMagic.size()];
+            std::ifstream input(filepath, std::ios::binary);
+            if (input.read(header, sizeof(header))
+                    && std::string_view(header, sizeof(header)) == damagedMagic) {
+                this->messenger()->emitError(AssimpReaderI18N::textIdTr(
+                        "Invalid binary FBX header: spaces replace required NUL bytes. "
+                        "Re-export the original scene as binary FBX."));
+                return false;
+            }
+        }
         this->messenger()->emitError(m_importer.GetErrorString());
         return false;
     }

@@ -1448,7 +1448,9 @@ namespace miniply {
       }
       ++m_pos; // move past the newline char
       m_end = m_pos;
-    } while (match("comment") || match("obj_info") || match("Created by Blender3D "));
+    // Older Blender ASCII exporters omitted the comment keyword on the credit line.
+    } while (match("comment") || match("obj_info") ||
+             (!m_inDataSection && match("Created by Blender3D ")));
 
     return true;
   }

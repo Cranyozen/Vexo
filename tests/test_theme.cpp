@@ -130,11 +130,12 @@ void TestTheme::SwitchTheme_test()
         g_activeTheme->refreshIconsFrom(*previous);
         qInfo() << key << "setup ms" << setupMs << "icons ms" << timer.elapsed();
         QCOMPARE(action.icon().cacheKey(), g_activeTheme->interfaceIcon(path, true).cacheKey());
-        QCOMPARE(fileIcon.pixmap(16, 16).toImage(), g_activeTheme->icon(Theme::Icon::File).pixmap(16, 16).toImage());
+        const auto currentIcon = g_activeTheme->icon(Theme::Icon::File);
+        QCOMPARE(fileIcon.pixmap(16, 16).toImage(), currentIcon.pixmap(16, 16).toImage());
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-        for (qreal dpr : { 1.25, 1.5, 2.0 }) {
-            QCOMPARE(fileIcon.pixmap(QSize(16, 16), dpr).toImage(),
-                     g_activeTheme->icon(Theme::Icon::File).pixmap(QSize(16, 16), dpr).toImage());
+        for (const qreal scale : { 1.0, 1.25, 1.5, 2.0 }) {
+            const QSize size(16, 16);
+            QCOMPARE(fileIcon.pixmap(size, scale).toImage(), currentIcon.pixmap(size, scale).toImage());
         }
 #endif
         QCOMPARE(button.icon().cacheKey(), g_activeTheme->icon(Theme::Icon::Reload).cacheKey());
