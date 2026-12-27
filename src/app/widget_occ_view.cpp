@@ -9,45 +9,38 @@
 #endif
 
 #include "../base/occ_handle.h"
-#include "../graphics/graphics_utils.h"
-#include "occt_window.h"
 #include "qtopengl_utils.h"
 #include "widget_occ_view.h"
 
-#include <QtGui/QResizeEvent>
+#ifdef VEXO_USE_EGL
+#  include <QtGui/QOpenGLContext>
+#  include <QtGui/QWindow>
+#else
+#  include "occt_window.h"
+#  include <Aspect_DisplayConnection.hxx>
+#  include <QtGui/QResizeEvent>
+#endif
 #include <OpenGl_GraphicDriver.hxx>
+#include <Standard_Failure.hxx>
+#include <gsl/util>
 
 namespace Vexo {
 
-static void enableMsaa4x(const OccHandle<V3d_View>& view)
+IWidgetOccView::Creator& IWidgetOccView::creator()
 {
-    if (view->Viewer()->Driver()->InquireLimit(Graphic3d_TypeOfLimit_MaxMsaa) >= 4)
-        view->ChangeRenderingParams().NbMsaaSamples = 4;
-}
-
-static IWidgetOccView::Creator& getWidgetOccViewCreator()
-{
-    static IWidgetOccView::Creator fn = [](const OccHandle<V3d_View>& view, QWidget* parent) {
-        return new QWidgetOccView(view, parent);
-    };
+    static Creator fn = &createFallback;
     return fn;
 }
 
 void IWidgetOccView::setCreator(IWidgetOccView::Creator fn)
 {
-    getWidgetOccViewCreator() = std::move(fn);
+    creator() = std::move(fn);
 }
 
 IWidgetOccView* IWidgetOccView::create(const OccHandle<V3d_View>& view, QWidget* parent)
 {
-    const auto& fn = getWidgetOccViewCreator();
-    return fn(view, parent);
+    return creator()(view, parent);
 }
-
-#if OCC_VERSION_HEX >= 0x070600
-
-// Defined in widget_occ_view_impl.cpp
-OccHandle<Graphic3d_GraphicDriver> QOpenGLWidgetOccView_createCompatibleGraphicsDriver();
 
 QOpenGLWidgetOccView::QOpenGLWidgetOccView(const OccHandle<V3d_View>& view, QWidget* parent)
     : QOpenGLWidget(parent),
@@ -77,14 +70,42 @@ QOpenGLWidgetOccView* QOpenGLWidgetOccView::create(const OccHandle<V3d_View>& vi
 
 OccHandle<Graphic3d_GraphicDriver> QOpenGLWidgetOccView::createCompatibleGraphicsDriver()
 {
-    return QOpenGLWidgetOccView_createCompatibleGraphicsDriver();
+#ifdef VEXO_USE_EGL
+    auto driver = makeOccHandle<OpenGl_GraphicDriver>(nullptr, false);
+#else
+    auto driver = makeOccHandle<OpenGl_GraphicDriver>(new Aspect_DisplayConnection, false);
+#endif
+    // Qt owns the framebuffer and swaps the buffers.
+    driver->ChangeOptions().buffersNoSwap = true;
+    driver->ChangeOptions().buffersOpaqueAlpha = true;
+    driver->ChangeOptions().useSystemBuffer = false;
+    return driver;
 }
 
 void QOpenGLWidgetOccView::initializeGL()
+try
 {
+    // SetWindow can leave an old or partially initialized window on failure.
+    m_glReady = false;
+    const auto restoreFramebuffer = gsl::finally([this] { this->makeCurrent(); });
     auto driver = OccHandle<OpenGl_GraphicDriver>::DownCast(this->v3dView()->Viewer()->Driver());
     QtOpenGlUtils::setCapsFromSurfaceFormat(driver->ChangeOptions(), this->format());
 
+#ifdef VEXO_USE_EGL
+    // QOpenGLWidget can be surfaceless. Give OCCT a Qt-owned EGL surface
+    // during initialization so it never requests a Wayland pbuffer.
+    auto surface = window()->windowHandle();
+    if (!surface || !context()->makeCurrent(surface)) {
+        Message::SendFail() << "Cannot activate the Qt window surface";
+        return;
+    }
+    // OCCT queries GL_BACK_LEFT on the window. Qt's glBindFramebuffer wrapper
+    // redirects zero to the widget FBO, so use the native entry point here.
+    using BindFramebuffer = void (*)(GLenum, GLuint);
+    auto bind = reinterpret_cast<BindFramebuffer>(context()->getProcAddress("glBindFramebuffer"));
+    if (bind)
+        bind(GL_FRAMEBUFFER, 0);
+#endif
     auto nativeWin = (Aspect_Drawable)this->effectiveWinId();
     const QSize framebuffer = size() * devicePixelRatioF();
     const Graphic3d_Vec2i viewSize(framebuffer.width(), framebuffer.height());
@@ -99,31 +120,32 @@ void QOpenGLWidgetOccView::initializeGL()
     // OpenGL 3.2(GLSL 1.50) or the extension GL_ARB_texture_multisample. Without these, the Fragment
     // Shader[occt_blit_msaa4_gamma] fails to compile causing FBO blit errors.
     // Therefore MSAA is enabled only when GL >= 3.2 is available
-    if (driver->GetSharedContext()->IsGlGreaterEqual(3, 2))
-        enableMsaa4x(this->v3dView());
+    const auto& shared = driver->GetSharedContext();
+    if (!shared)
+        return;
+    if (shared->IsGlGreaterEqual(3, 2))
+        enableMsaa4x();
 
-    // Restore Qt framebuffer
-    this->makeCurrent();
+    m_glReady = true;
+}
+catch (const Standard_Failure& error)
+{
+    Message::SendFail() << "Cannot initialize OCCT viewport: " << error.GetMessageString();
 }
 
 void QOpenGLWidgetOccView::paintGL()
 {
-    if (!this->v3dView()->Window())
-        return;
-
-    const double devPixelRatioOld = this->v3dView()->Window()->DevicePixelRatio();
     auto nativeWin = (Aspect_Drawable)this->effectiveWinId();
-    if (this->v3dView()->Window()->NativeHandle() != QtOpenGlUtils::glNativeWindow(nativeWin)) {
-        // Workaround window recreation done by Qt on monitor (QScreen) disconnection
-        Message::SendWarning() << "Native window handle has changed by QOpenGLWidget!";
+    const auto& window = this->v3dView()->Window();
+    if (!m_glReady || !window || window->NativeHandle() != QtOpenGlUtils::glNativeWindow(nativeWin)) {
+        // Qt can recreate the native window on reparenting or screen disconnection.
         this->initializeGL();
-    }
-    else if (this->devicePixelRatioF() != devPixelRatioOld) {
-        this->initializeGL();
+        if (!m_glReady)
+            return;
     }
 
     // Wrap FBO created by QOpenGLFramebufferObject
-    if (!QtOpenGlUtils::initializeGlFramebufferObject(this->v3dView())) {
+    if (!QtOpenGlUtils::initializeGlFramebufferObject(this->v3dView(), devicePixelRatioF())) {
         Message::SendWarning() << "Default FBO wrapper creation failed";
         return;
     }
@@ -143,9 +165,7 @@ void QOpenGLWidgetOccView::paintGL()
     QtOpenGlUtils::resetGlStateAfterOcct(this->v3dView());
 }
 
-#endif // OCC_VERSION_HEX >= 0x070600
-
-
+#ifndef VEXO_USE_EGL
 QWidgetOccView::QWidgetOccView(const OccHandle<V3d_View>& view, QWidget* parent)
     : QWidget(parent),
       IWidgetOccView(view)
@@ -159,19 +179,12 @@ QWidgetOccView::QWidgetOccView(const OccHandle<V3d_View>& view, QWidget* parent)
     this->setAttribute(Qt::WA_PaintOnScreen);
 }
 
-// Defined in widget_occ_view.cpp
-OccHandle<Graphic3d_GraphicDriver> QWidgetOccView_createCompatibleGraphicsDriver();
-OccHandle<Graphic3d_GraphicDriver> QWidgetOccView::createCompatibleGraphicsDriver()
-{
-    return QWidgetOccView_createCompatibleGraphicsDriver();
-}
-
 void QWidgetOccView::redraw()
 {
     this->v3dView()->Redraw();
 }
 
-QWidgetOccView* QWidgetOccView::create(const OccHandle<V3d_View>& view, QWidget* parent)
+IWidgetOccView* IWidgetOccView::createFallback(const OccHandle<V3d_View>& view, QWidget* parent)
 {
     return new QWidgetOccView(view, parent);
 }
@@ -185,7 +198,7 @@ void QWidgetOccView::showEvent(QShowEvent*)
             hWnd->Map();
 
         this->v3dView()->MustBeResized();
-        enableMsaa4x(this->v3dView());
+        enableMsaa4x();
     }
 }
 
@@ -197,8 +210,9 @@ void QWidgetOccView::paintEvent(QPaintEvent*)
 
 void QWidgetOccView::resizeEvent(QResizeEvent* event)
 {
-    if (!event->spontaneous()) // Workaround for infinite window shrink on Ubuntu
+    if (!event->spontaneous())
         this->v3dView()->MustBeResized();
 }
+#endif
 
 } // namespace Vexo

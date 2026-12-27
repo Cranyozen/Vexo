@@ -22,6 +22,10 @@
 #include <OpenGl_Window.hxx>
 #include <Standard_Version.hxx>
 
+#ifdef VEXO_USE_EGL
+#  include <EGL/egl.h>
+#endif
+
 #include <cstring>
 
 namespace Vexo::QtOpenGlUtils {
@@ -33,17 +37,13 @@ class OcctNeutralWindow : public Aspect_NeutralWindow {
 public:
     OcctNeutralWindow() = default;
 
-#if OCC_VERSION_HEX >= 0x070600
     double DevicePixelRatio() const override { return m_pixelRatio; }
-#endif
     void SetDevicePixelRatio(double ratio) { m_pixelRatio = ratio; }
 
 private:
     double m_pixelRatio = 1.;
 };
 
-
-#if OCC_VERSION_HEX >= 0x070600
 // OpenGL FBO subclass for wrapping FBO created by Qt using GL_RGBA8 texture format instead of GL_SRGB8_ALPHA8.
 // This FBO is set to OpenGl_Context::SetDefaultFrameBuffer() as a final target.
 // Subclass calls OpenGl_Context::SetFrameBufferSRGB() with sRGB=false flag,
@@ -74,22 +74,6 @@ public:
         OpenGl_FrameBuffer::BindReadBuffer(ctx);
     }
 };
-#endif
-
-// Helper function to check if application arguments contain any option listed in 'listOption'
-// IMPORTANT: capture by reference, because QApplication constructor may alter argc(due to
-//            parsing of arguments)
-bool argsContainAnyOf(int argc, char* argv[], std::initializer_list<const char*> listOption)
-{
-    for (int i = 1; i < argc; ++i) {
-        for (const char* option : listOption) {
-            if (std::strcmp(argv[i], option) == 0)
-                return true;
-        }
-    }
-
-    return false;
-}
 
 } // namespace
 
@@ -101,15 +85,17 @@ void platformSetup([[maybe_unused]]int argc, [[maybe_unused]]char* argv[])
     QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL);
 #endif
 
-    // OpenCascade TKOpenGl depends on XLib for Linux(excepting Android) and BSD systems(excepting macOS)
-    // See for example implementation of Aspect_DisplayConnection where XLib is explicitly used
-    // On systems running eg Wayland this would cause problems(see https://github.com/fougue/mayo/issues/178)
-    // As a workaround the Qt platform is forced to xcb
-#if (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)) || (defined(Q_OS_BSD4) && !defined(Q_OS_MACOS))
-    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && !argsContainAnyOf(argc, argv, { "-platform" }))
-        qputenv("QT_QPA_PLATFORM", "xcb");
-#elif defined(Q_OS_HAIKU)
-    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && !argsContainAnyOf(argc, argv, { "-platform" }))
+#ifdef VEXO_USE_EGL
+    // Select EGL if Qt runs on X11. This does not select the xcb platform.
+    if (!qEnvironmentVariableIsSet("QT_XCB_GL_INTEGRATION"))
+        qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
+#endif
+
+#if defined(Q_OS_HAIKU)
+    bool hasPlatform = qEnvironmentVariableIsSet("QT_QPA_PLATFORM");
+    for (int i = 1; i < argc; ++i)
+        hasPlatform |= std::strcmp(argv[i], "-platform") == 0;
+    if (!hasPlatform)
         qputenv("QT_QPA_PLATFORM", "haiku");
 #endif
 
@@ -135,7 +121,6 @@ void platformSetup([[maybe_unused]]int argc, [[maybe_unused]]char* argv[])
     if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP"))
         qputenv("QSG_RENDER_LOOP", "basic");
     */
-
 
 #if QT_VERSION_MAJOR == 5
     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
@@ -189,17 +174,12 @@ void setCapsFromSurfaceFormat(OpenGl_Caps& caps, const QSurfaceFormat& format)
     caps.contextDebug = format.testOption(QSurfaceFormat::DebugContext);
     caps.contextSyncDebug = caps.contextDebug;
     caps.contextCompatible = format.profile() != QSurfaceFormat::CoreProfile;
-#if (OCC_VERSION_HEX >= 0x070700)
     caps.buffersDeepColor =
         format.redBufferSize() == 10
         && format.greenBufferSize() == 10
         && format.blueBufferSize() == 10
     ;
-#endif
 }
-
-
-#if OCC_VERSION_HEX >= 0x070600
 
 Aspect_Drawable glNativeWindow(Aspect_Drawable nativeWin)
 {
@@ -262,12 +242,25 @@ bool initializeGlWindow(
     )
 {
     auto driver = OccHandle<OpenGl_GraphicDriver>::DownCast(view->Viewer()->Driver());
+#ifdef VEXO_USE_EGL
+    const auto display = eglGetCurrentDisplay();
+    const auto context = eglGetCurrentContext();
+    if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT || eglGetCurrentSurface(EGL_DRAW) == EGL_NO_SURFACE)
+        return false;
+    if ((driver->getRawGlDisplay() != display || driver->getRawGlContext() != context || !driver->getRawGlConfig())
+            && !driver->InitEglContext(display, context, nullptr))
+        return false;
+    // Wait for the widget framebuffer in paintGL() before drawing.
+    view->SetImmediateUpdate(false);
+#else
     auto glCtx = makeOccHandle<OpenGl_Context>();
     if (!glCtx->Init(!driver->Options().contextCompatible)) {
         Message::SendFail() << "Error: OpenGl_Context is unable to wrap OpenGL context";
         return false;
     }
 
+    const auto context = glCtx->RenderingContext();
+#endif
     auto window = OccHandle<OcctNeutralWindow>::DownCast(view->Window());
     if (window.IsNull()) {
         window = makeOccHandle<OcctNeutralWindow>();
@@ -277,20 +270,18 @@ bool initializeGlWindow(
     window->SetNativeHandle(QtOpenGlUtils::glNativeWindow(nativeWin));
     window->SetSize(size.x(), size.y());
     window->SetDevicePixelRatio(pixelRatio);
-    view->SetWindow(window, glCtx->RenderingContext());
+    view->SetWindow(window, context);
     view->MustBeResized();
     view->Invalidate();
-#if OCC_VERSION_HEX >= 0x070700
     for (const OccHandle<V3d_View>& subview : view->Subviews()) {
         subview->MustBeResized();
         subview->Invalidate();
     }
-#endif
 
     return true;
 }
 
-bool initializeGlFramebufferObject(const OccHandle<V3d_View>& view)
+bool initializeGlFramebufferObject(const OccHandle<V3d_View>& view, double pixelRatio)
 {
     OccHandle<OpenGl_Context> glCtx = QtOpenGlUtils::glContext(view);
     OccHandle<OpenGl_FrameBuffer> defaultFbo = glCtx->DefaultFrameBuffer();
@@ -309,21 +300,19 @@ bool initializeGlFramebufferObject(const OccHandle<V3d_View>& view)
     const Graphic3d_Vec2i viewSizeNew = defaultFbo->GetVPSize();
     auto window = OccHandle<OcctNeutralWindow>::DownCast(view->Window());
     window->Size(viewSizeOld.x(), viewSizeOld.y());
-    if (viewSizeNew != viewSizeOld) {
+    if (viewSizeNew != viewSizeOld || window->DevicePixelRatio() != pixelRatio) {
+        window->SetDevicePixelRatio(pixelRatio);
         window->SetSize(viewSizeNew.x(), viewSizeNew.y());
         view->MustBeResized();
         view->Invalidate();
-#if OCC_VERSION_HEX >= 0x070700
         for (const OccHandle<V3d_View>& subview : view->Subviews()) {
             subview->MustBeResized();
             subview->Invalidate();
             defaultFbo->SetupViewport(glCtx);
         }
-#endif
     }
 
     return true;
 }
-#endif // OCC_VERSION_HEX >= 0x070600
 
 } // namespace Vexo::QtOpenGlUtils

@@ -11,6 +11,7 @@
 
 #include <Image_Texture.hxx>
 #include <Poly_Triangulation.hxx>
+#include <TopoDS_Shape.hxx>
 #include <XCAFDoc_VisMaterial.hxx>
 
 #include <functional>
@@ -57,9 +58,11 @@ private:
 
     class Properties;
     Assimp::Importer m_importer;
+    bool m_sceneOnly = false;
     bool m_isGarment = false;
     const aiScene* m_scene = nullptr;
 
+    std::vector<TopoDS_Shape> m_wireShapes;
     std::vector<OccHandle<Poly_Triangulation>> m_vecTriangulation;
     std::vector<OccHandle<XCAFDoc_VisMaterial>> m_vecMaterial;
     std::unordered_map<OccHandle<XCAFDoc_VisMaterial>, TDF_Label> m_mapMaterialLabel;

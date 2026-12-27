@@ -35,6 +35,7 @@ public:
 protected:
     explicit OccBaseMeshReader(RWMesh_CafReader& reader, bool recoverNames = false);
     virtual void applyParameters();
+    virtual void retryFailedRead(const FilePath&, TaskProgress*) {}
 
 private:
     bool m_recoverNames;

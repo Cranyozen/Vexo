@@ -26,6 +26,7 @@
 #include <StlAPI_Writer.hxx>
 #include <TDataStd_Name.hxx>
 #include <TopoDS_Compound.hxx>
+#include <fstream>
 
 namespace Vexo::IO {
 
@@ -90,11 +91,38 @@ bool OccStlReader::readFile(const FilePath& filepath, TaskProgress* progress)
     auto indicator = makeOccHandle<OccProgressIndicator>(progress);
     m_baseFilename = filepath.stem();
     m_mesh = readStl(filepath.u8string().c_str(), TKernelUtils::start(indicator), 0);
-    return !m_mesh.IsNull();
+    m_emptySolid = false;
+    if (!m_mesh.IsNull())
+        return true;
+
+    // Accept only a complete, explicitly empty ASCII solid, never a
+    // truncated or malformed facet stream.
+    std::ifstream input(filepath, std::ios::binary | std::ios::ate);
+    if (!input || input.tellg() > 4096)
+        return false;
+    input.seekg(0);
+    std::string start, end, extra;
+    if (!(input >> std::ws) || !std::getline(input, start)
+            || !std::getline(input >> std::ws, end) || (input >> extra))
+        return false;
+    auto trim = [](std::string& line) {
+        line.erase(line.find_last_not_of(" \t\r") + 1);
+    };
+    trim(start);
+    trim(end);
+    m_emptySolid = (start == "solid" || start.rfind("solid ", 0) == 0)
+            && (end == "endsolid" || end == "end" + start);
+    return m_emptySolid;
 }
 
 TDF_LabelSequence OccStlReader::transfer(DocumentPtr doc, TaskProgress* /*progress*/)
 {
+    if (m_emptySolid) {
+        const auto label = doc->newEntityLabel();
+        TDataStd_Name::Set(label, "Empty STL solid");
+        this->messenger()->emitWarning("STL solid contains no facets");
+        return CafUtils::makeLabelSequence({ label });
+    }
     if (m_mesh.IsNull())
         return {};
 

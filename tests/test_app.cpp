@@ -27,7 +27,7 @@
 #include <QtCore/QTemporaryFile>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QVariant>
-#include <QtGui/QGuiApplication>
+#include <QtCore/QEventLoop>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtTest/QSignalSpy>
@@ -389,25 +389,14 @@ void TestApp::QtGuiUtils_test()
     QCOMPARE(QtGuiUtils::toQColor(occColorA), qtColorA);
 }
 
-void TestApp::initTestCase()
-{
-    int argc = 0;
-    m_app = new QGuiApplication(argc, nullptr);
-}
-
-void TestApp::cleanupTestCase()
-{
-    delete m_app;
-    m_app = nullptr;
-}
-
 void TestApp::runWithinEventLoop(const std::function<void()>& fn, int delayMSec)
 {
-    QTimer::singleShot(delayMSec, m_app, [&]{
+    QEventLoop loop;
+    QTimer::singleShot(delayMSec, &loop, [&]{
         fn();
-        m_app->exit();
+        loop.quit();
     });
-    m_app->exec();
+    loop.exec();
 }
 
 } // namespace Vexo

@@ -18,6 +18,7 @@
 #include "../qtcommon/qtcore_utils.h"
 
 #include <BRepBndLib.hxx>
+#include <Precision.hxx>
 
 #include <QtCore/QDataStream>
 #include <QtCore/QDir>
@@ -377,6 +378,8 @@ OccBRepMeshParameters AppModule::brepMeshParameters(const TopoDS_Shape& shape) c
         params.Angle = UnitSystem::radians(coeffs.angularDeflection * (20 * Quantity_Degree));
     }
 
+    // OCCT rejects deflections below its modelling tolerance on tiny models.
+    params.Deflection = std::max(double(Precision::Confusion()), double(params.Deflection));
     return params;
 }
 

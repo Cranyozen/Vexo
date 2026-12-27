@@ -37,7 +37,7 @@ if(OpenCASCADE_FOUND)
     # Add OpenCASCADE "HAVE_RAPIDJSON" compile flags
     if(OpenCASCADE_HAVE_RAPIDJSON STREQUAL "true")
         list(APPEND Vexo_CompileDefinitions HAVE_RAPIDJSON)
-    elseif(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.8.0)
+    else()
         file(GLOB OpenCASCADE_CompileDefsCMakeFiles ${OpenCASCADE_DIR}/cmake/OpenCASCADECompileDefinitions*.cmake)
         foreach(CMakeFile ${OpenCASCADE_CompileDefsCMakeFiles})
             file(READ "${CMakeFile}" CMakeFileContents)
@@ -48,76 +48,12 @@ if(OpenCASCADE_FOUND)
         endforeach()
     endif()
 
-    # Set OpenCASCADE_3RDPARTY_BINARY_DIRS variable that will contain the OpenCASCADE
-    # 3rd-party binary directories(ie containing DLL files)
-    set(OpenCASCADE_3RDPARTY_BINARY_DIRS)
-    if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.8.0)
-        list(
-            APPEND OpenCASCADE_3RDPARTY_BINARY_DIRS
-            ${TCL_DIR}
-            ${TK_DIR}
-            ${FREETYPE_DIR}
-            ${FREEIMAGE_DIR}
-            ${FFMPEG_DIR}
-            ${TBB_DIR}
-            ${OPENVR_DIR}
-            ${JEMALLOC_DIR}
-        )
-    else()
-        if(Vexo_TargetArchBitSize STREQUAL "32")
-            list(APPEND OpenCASCADE_3RDPARTY_BINARY_DIRS ${CSF_OPT_BIN32})
-        else()
-            list(APPEND OpenCASCADE_3RDPARTY_BINARY_DIRS ${CSF_OPT_BIN64})
-        endif()
-
-        # Remove Qt binary path probably added in CSF_OPT_BIN(32/64) variable
-        set(OpenCASCADE_QT_BINDIR)
-        foreach(BINDIR ${OpenCASCADE_3RDPARTY_BINARY_DIRS})
-            if(BINDIR MATCHES "qt5")
-                set(OpenCASCADE_QT_BINDIR ${BINDIR})
-            endif()
-        endforeach()
-        list(REMOVE_ITEM OpenCASCADE_3RDPARTY_BINARY_DIRS ${OpenCASCADE_QT_BINDIR})
-    endif()
-
+    set(OpenCASCADE_3RDPARTY_BINARY_DIRS
+        ${TCL_DIR} ${TK_DIR} ${FREETYPE_DIR} ${FREEIMAGE_DIR} ${FFMPEG_DIR}
+        ${TBB_DIR} ${OPENVR_DIR} ${JEMALLOC_DIR})
     list(REMOVE_DUPLICATES OpenCASCADE_3RDPARTY_BINARY_DIRS)
 
-    # Create imported target for each toolkit
-    set(
-        OpenCASCADE_TOOLKITS
-        # FoundationClasses
-        TKernel TKMath
-        # ModelingData
-        TKG2d TKG3d TKGeomBase TKBRep
-        # ModelingAlgorithms
-        TKBO TKBool TKGeomAlgo TKHLR TKMesh TKPrim TKShHealing TKTopAlgo
-        # Visualization
-        TKMeshVS TKOpenGl TKService TKV3d
-        # ApplicationFramework
-        TKBin TKBinL TKBinXCAF TKCAF TKCDF TKLCAF TKVCAF TKXml TKXmlL
-        # DataExchange
-        TKXCAF TKXmlXCAF TKXSBase
-    )
-
-    if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.8.0)
-        list(APPEND OpenCASCADE_TOOLKITS  TKDE TKDEIGES TKDESTEP TKDESTL TKDEVRML)
-    else()
-        list(APPEND OpenCASCADE_TOOLKITS  TKIGES TKXDEIGES)
-        list(APPEND OpenCASCADE_TOOLKITS  TKSTEP TKSTEP209 TKSTEPAttr TKSTEPBase TKXDESTEP)
-        list(APPEND OpenCASCADE_TOOLKITS  TKSTL)
-        list(APPEND OpenCASCADE_TOOLKITS  TKVRML)
-        if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.7.0)
-            list(APPEND OpenCASCADE_TOOLKITS  TKXDE)
-        endif()
-    endif()
-
-    if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.4.0)
-        list(APPEND OpenCASCADE_TOOLKITS  TKRWMesh)
-        if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.8.0)
-            list(APPEND OpenCASCADE_TOOLKITS  TKDEOBJ TKDEGLTF)
-        endif()
-    endif()
-
+    set(OpenCASCADE_TOOLKITS ${Vexo_OcctCoreLibraries} ${Vexo_OcctIOLibraries})
     if(Vexo_CompactOCCT)
         # One static archive lets the linker discard unused toolkit code.
         add_library(VexoOCCT STATIC IMPORTED)

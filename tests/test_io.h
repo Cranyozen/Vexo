@@ -20,6 +20,9 @@ private slots:
     void importModel_data();
     void importModel();
     void failedImportPreservesModel();
+    void offDimension();
+    void invalidOffFaces();
+    void shortAxisEllipseArc();
     void IO_stepDensity_test();
     void IO_meshOnlyCadExport_test();
     void IO_stlRemesh_test();

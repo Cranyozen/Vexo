@@ -903,7 +903,13 @@ TopoDS_Shape DxfReader::ReaderImpl::createShape(const Dxf_ELLIPSE& ellipse)
 
     pl.ax2.SetXDirection(gp_Dir{majorw});
 
-    const gp_Elips elips(pl.ax2, rmajor, rminor);
+    // Some writers specify the shorter axis first. Rotate the local basis
+    // (X,Y) to (Y,-X) and shift the parameter to preserve arc endpoints.
+    const bool swapAxes = rminor > rmajor;
+    if (swapAxes)
+        pl.ax2.SetXDirection(pl.ax2.YDirection());
+
+    const gp_Elips elips(pl.ax2, std::max(rmajor, rminor), std::min(rmajor, rminor));
 
     constexpr double pi2 = 2 * 3.14159265358979323846;
     auto normalizeAngleRad = [=](double a) {
@@ -915,8 +921,9 @@ TopoDS_Shape DxfReader::ReaderImpl::createShape(const Dxf_ELLIPSE& ellipse)
 
     // Build edge, complete or partial
     TopoDS_Edge edge;
-    const double u1 = normalizeAngleRad(ellipse.startParam);
-    const double u2 = normalizeAngleRad(ellipse.endParam);
+    const double shift = swapAxes ? pi2 / 4 : 0.;
+    const double u1 = normalizeAngleRad(ellipse.startParam - shift);
+    const double u2 = normalizeAngleRad(ellipse.endParam - shift);
     const double uDiff = u2 - u1;
     const double uDiffMod = uDiff > 0. ? uDiff : (uDiff + pi2);
     // Full ellipse if uDiffMod~0 or uDiffMod~2π

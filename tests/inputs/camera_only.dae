@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><created>2026-01-01T00:00:00Z</created><modified>2026-01-01T00:00:00Z</modified></asset>
+  <library_cameras><camera id="lens"><optics><technique_common>
+    <perspective><yfov>60</yfov><znear>0.1</znear><zfar>100</zfar></perspective>
+  </technique_common></optics></camera></library_cameras>
+  <library_visual_scenes><visual_scene id="main">
+    <node id="View"><instance_camera url="#lens"/></node>
+  </visual_scene></library_visual_scenes>
+  <scene><instance_visual_scene url="#main"/></scene>
+</COLLADA>

@@ -38,7 +38,7 @@ protected:
     void redrawView() override;
 
 private:
-    Position toPosition(const QPoint& pnt) const;
+    Position toPosition(const QPointF& pnt) const;
     static QPoint toQPoint(const Position& pos) { return { pos.x, pos.y }; }
 
     void startDynamicAction(DynamicAction action) override;
