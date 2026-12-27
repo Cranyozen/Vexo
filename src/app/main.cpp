@@ -278,7 +278,7 @@ static std::string queryGlVersionString()
     return reinterpret_cast<const char*>(glVersion);
 }
 
-static void initOccView()
+static bool initOccView()
 {
     // Use QOpenGLWidget if possible
     const auto& propForceOpenGlFallbackWidget = AppModule::get()->properties()->forceOpenGlFallbackWidget;
@@ -294,17 +294,17 @@ static void initOccView()
         if (!glVersion.isNull() && glVersion.majorVersion() >= 2) { // Requires at least OpenGL version >= 2.0
             setFunctionCreateGraphicsDriver(&QOpenGLWidgetOccView::createCompatibleGraphicsDriver);
             IWidgetOccView::setCreator(&QOpenGLWidgetOccView::create);
+            return true;
         }
         else {
             qWarning() << "No compatible Qt OpenGL context, using the fallback viewport";
         }
     }
+    return false;
 }
 
 static void initGui(GuiApplication* guiApp)
 {
-    initOccView();
-
     // Register Graphics entity drivers
     guiApp->addGraphicsObjectDriver(makeOccHandle<GraphicsShapeObjectDriver>());
     guiApp->addGraphicsObjectDriver(makeOccHandle<GraphicsMeshObjectDriver>());
@@ -404,6 +404,7 @@ static int runApp(QCoreApplication* qtApp)
 
     // Initialize Gui application
     auto guiApp = std::make_unique<GuiApplication>(app);
+    const bool usesOpenGLWidget = initOccView();
     initGui(guiApp.get());
 
     // Register providers to query document tree node properties
@@ -526,6 +527,12 @@ static int runApp(QCoreApplication* qtApp)
 
     // Create MainWindow
     MainWindow mainWindow(guiApp.get());
+    // Qt 6.4+ can recreate a visible native window when its first QOpenGLWidget
+    // is added. Select the OpenGL surface before restoring or showing the window.
+    if (usesOpenGLWidget && QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)) {
+        auto surfaceHint = new QOpenGLWidget(&mainWindow);
+        surfaceHint->hide();
+    }
     mainWindow.setWindowTitle(QCoreApplication::applicationName());
     appModule->signalMessage.connectSlot(&MainWindow::showMessage, &mainWindow);
 
