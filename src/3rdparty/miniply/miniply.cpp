@@ -1448,7 +1448,7 @@ namespace miniply {
       }
       ++m_pos; // move past the newline char
       m_end = m_pos;
-    } while (match("comment") || match("obj_info"));
+    } while (match("comment") || match("obj_info") || match("Created by Blender3D "));
 
     return true;
   }

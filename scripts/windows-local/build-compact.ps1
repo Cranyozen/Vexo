@@ -63,8 +63,8 @@ try {
     $assimp = "$PWD/deps/assimp-6.0.5"
     if ($AssimpSource) {
         $assimp = "$PWD/out/aisdk"
-        # Match AssimpFactoryReader::formats(). ZPAC extracts garment.obj.
-        $formats = '3DS','3MF','AMF','BLEND','COLLADA','FBX','OBJ','X','X3D'
+        # Include glTF primitive fallback and the OBJ reader used by ZPAC.
+        $formats = '3DS','3MF','AMF','BLEND','COLLADA','FBX','GLTF','OBJ','X','X3D'
         $readers = foreach ($format in $formats) { "-DASSIMP_BUILD_${format}_IMPORTER=ON" }
         Invoke-CompactCMake -S $AssimpSource -B out/aismall -G Ninja -DCMAKE_BUILD_TYPE=Release `
             "-DCMAKE_INSTALL_PREFIX=$assimp" -DBUILD_SHARED_LIBS=OFF -DASSIMP_BUILD_TESTS=OFF `

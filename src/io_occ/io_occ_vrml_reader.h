@@ -22,6 +22,9 @@ public:
     const OccBaseMeshReader::Parameters& constParameters() const override { return m_params; }
 
 private:
+#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 9, 0)
+    void retryFailedRead(const FilePath& filepath, TaskProgress* progress) override;
+#endif
     VrmlAPI_CafReader m_reader;
     OccBaseMeshReader::Parameters m_params;
 };

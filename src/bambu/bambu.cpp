@@ -2,6 +2,7 @@
 #include "zpac.h"
 #include "zip_headers.h"
 #include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
@@ -42,6 +43,9 @@ struct Package {
 
     bool parse(const QString& path, const QByteArray& bytes, bool root) {
         QXmlStreamReader xml(bytes);
+        // Standalone model XML may omit the production prefix declaration.
+        xml.addExtraNamespaceDeclaration(QXmlStreamNamespaceDeclaration(
+                QStringLiteral("p"), QStringLiteral("http://schemas.microsoft.com/3dmanufacturing/production/2015/06")));
         QByteArray local;
         QXmlStreamWriter res(&local), items(&build);
         QXmlStreamWriter* writer = nullptr;
@@ -119,13 +123,24 @@ bool withModelArchive(const std::string& path, const std::function<void(const st
         budget -= size;
         return zip.fileData(part);
     };
-    const auto root = load(main);
-    if (!root.contains("BambuStudio") && !root.contains("3D/Objects/")) {
+    auto root = load(main);
+    // Some regression tools save the standalone 3MF model XML under a .3mf suffix.
+    if (root.isEmpty() && sizes.isEmpty()) {
+        QFile xml(source);
+        if (xml.open(QIODevice::ReadOnly) && xml.size() <= budget && xml.peek(64).trimmed().startsWith('<')) {
+            QXmlStreamReader reader(&xml);
+            if (reader.readNextStartElement() && reader.name().toString() == "model"
+                    && reader.namespaceUri().toString() == "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+                    && xml.seek(0))
+                root = xml.read(budget);
+        }
+    }
+    if (root.isEmpty() || (!sizes.isEmpty() && !root.contains("BambuStudio") && !root.contains("3D/Objects/"))) {
         read(path); return true;
     }
     Package pkg;
     pkg.parts.append(main);
-    error = "Invalid or oversized Bambu 3MF geometry";
+    error = "Invalid or oversized 3MF geometry";
     if (!pkg.parse(main,root,true)) return false;
     for (int i=1;i<pkg.parts.size();++i) {
         const QString part = pkg.parts[i];

@@ -5,6 +5,12 @@
 
 #include "io_occ_obj_reader.h"
 #include "../base/property_builtins.h"
+#include "../base/occ_progress_indicator.h"
+#include <sstream>
+#ifdef VEXO_SW_XML
+#include <QFile>
+#include <QTextStream>
+#endif
 
 namespace Vexo::IO {
 
@@ -52,5 +58,27 @@ void OccObjReader::applyParameters()
     OccBaseMeshReader::applyParameters();
     m_reader.SetSinglePrecision(m_params.singlePrecisionVertexCoords);
 }
+
+#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 9, 0)
+void OccObjReader::retryFailedRead(const FilePath& filepath, TaskProgress* progress)
+{
+#ifdef VEXO_SW_XML
+    QFile file(QString::fromUtf8(filepath.u8string().c_str()));
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const auto bom = file.peek(2);
+    if (bom != "\xFE\xFF" && bom != "\xFF\xFE")
+        return;
+
+    QTextStream text(&file);
+    std::istringstream utf8(text.readAll().toUtf8().toStdString());
+    auto indicator = makeOccHandle<OccProgressIndicator>(progress);
+    m_reader.Perform(utf8, TKernelUtils::start(indicator), filepath.u8string().c_str());
+#else
+    (void)filepath;
+    (void)progress;
+#endif
+}
+#endif
 
 } // namespace Vexo::IO

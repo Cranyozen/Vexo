@@ -1,0 +1,10 @@
+#VRML V2.0 utf8
+Shape {
+  appearance Appearance { material Material {
+    ambientIntensity 2.018212
+  } }
+  geometry IndexedFaceSet {
+    coord Coordinate { point [0 0 0, 1 0 0, 0 1 0] }
+    coordIndex [0,1,2,-1]
+  }
+}

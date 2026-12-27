@@ -30,7 +30,7 @@ jobs:
           # Qt6
           sudo apt-get -y install qt6-base-dev qt6-svg-dev libxcb-cursor0
           # OpenCasacade
-          sudo apt-get -y install libfreetype-dev libfontconfig-dev libfreeimage-dev rapidjson-dev libegl-dev libopengl-dev ninja-build
+          sudo apt-get -y install libfreetype-dev libfontconfig-dev libfreeimage-dev rapidjson-dev libdraco-dev libegl-dev libopengl-dev ninja-build
           # Assimp
           sudo apt-get -y install libassimp-dev
           # Sonar

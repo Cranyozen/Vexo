@@ -76,6 +76,8 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 - 首页使用 912 × 576 的透明 PNG 缩略图。背景随主题切换，无需重绘模型。DXF 使用俯视图，其他格式默认使用等轴视图。
 - 小于 128 MiB 的文件可在后台更新过期缩略图。达到或超过 128 MiB 的模型仅在打开时复用已加载的场景生成缩略图，首页不会为预览单独加载大模型。没有可用缩略图时显示文件图标。
+- 启用 Assimp 的 OCCT 7.9 构建可解码外部二进制缓冲区中的 KHR / EXT Meshopt 压缩数据，支持静态网格预览。仅含动画的 glTF、仅含相机或灯光的 Collada 会在模型树显示条目，视口没有可渲染网格。
+- Linux 构建脚本启用 OCCT 的 Draco 解码，可打开使用 `KHR_draco_mesh_compression` 的 glTF 和 GLB 文件。使用其他 OCCT 构建时，解码能力取决于 `USE_DRACO` 选项。
 - glTF 与 OBJ 的外部资源须保持原有相对路径。实测带贴图的 GLB 样例在预览中采用中性材质回退，未还原原始纹理；仅修改外部资源不会触发缓存刷新。
 - 拓竹 3MF 的兼容导入仅用于几何预览，不还原切片、打印参数及耗材涂色。Blender 样例来自 2.48 版本，新版文件的兼容性取决于 Assimp。
 - 服装格式 `.zpac` 与 SOLIDWORKS `.sldprt` / `.sldasm` 属于特殊或实验性支持，详见下文。
@@ -313,7 +315,7 @@ sudo apt-get install -y build-essential git cmake ninja-build pkg-config curl \
   qt6-base-dev qt6-base-private-dev qt6-svg-dev qt6-svg-plugins \
   libqt6opengl6-dev libqt6waylandclient6 libqt6wlshellintegration6 \
   libegl-dev libopengl-dev libxcb-cursor0 libfontconfig-dev \
-  libfreetype-dev libfreeimage-dev rapidjson-dev libassimp-dev \
+  libfreetype-dev libfreeimage-dev rapidjson-dev libdraco-dev libassimp-dev \
   xvfb xauth libgl1-mesa-dri locales
 sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15
 ```
@@ -473,7 +475,7 @@ Windows 精简版与 `.github/workflows/ci_windows.yml` 使用相同的 Qt 6.8.3
 
 - 将 Qt 6.8.3 的 qtbase、qtsvg 源码 ZIP 解压至 `out/q6`。首次构建需添加 `-BuildQt`，默认 SDK 生成于 `out/q6/sdk`。后续可省略该开关，或通过 `-StaticQt` 指定已构建的 SDK。
 - 使用 Windows CI 的 OCCT SDK 与完整源码，源码提交为 `a016080bf6738d6aeae020badee4e888ad1540a5`，默认解压至 `out/q6/OCCT-a016080bf6738d6aeae020badee4e888ad1540a5`，可通过 `-OcctSource` 覆盖。SDK 中的 `opencascade-7.9.3` 与 `3rdparty-vc14-64` 应位于同一目录。
-- 将 Assimp 6.0.5 源码解压至 `out/assimp-6.0.5`。传入 `-AssimpSource` 时仅编译项目使用的九个导入器，包括 ZPAC 内部的 OBJ；省略时使用 `deps/assimp-6.0.5` 的动态库。
+- 将 Assimp 6.0.5 源码解压至 `out/assimp-6.0.5`。传入 `-AssimpSource` 时仅编译项目使用的十个导入器，包括 ZPAC 内部的 OBJ 和 glTF 图元兼容读取器；省略时使用 `deps/assimp-6.0.5` 的动态库。
 
 ```powershell
 $third = "$PWD/OpenCASCADE-7.9.3-vc14-64/3rdparty-vc14-64"

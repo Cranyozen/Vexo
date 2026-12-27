@@ -375,16 +375,19 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
     GraphicsScene gfxScene;
 #endif
     const bool thumbnail = m_params.previewFormat != Format_Unknown;
+    const bool blackBackground = !thumbnail && !m_params.transparentBackground
+            && m_params.backgroundGradientFill == GradientFill::None
+            && m_params.backgroundColorStart.IsEqual(Quantity_NOC_BLACK);
     Bnd_Box bounds;
     OccHandle<V3d_View> view = ImageWriter::createV3dView(&gfxScene, m_params);
-    std::vector<std::pair<GraphicsObjectPtr, TDF_Label>> gltfObjects;
+    std::vector<std::pair<GraphicsObjectPtr, TDF_Label>> previewShapes;
     auto fnMapGraphicsObject = [&](const TDF_Label& labelEntity) {
         auto driver = m_guiApp->findCompatibleGraphicsObjectDriver(labelEntity);
         if (driver) {
             auto gfxObject = driver->createObject(labelEntity);
             gfxScene.addObject(gfxObject);
-            if (m_params.previewFormat == Format_GLTF && XCaf::isShape(labelEntity))
-                gltfObjects.emplace_back(gfxObject, labelEntity);
+            if ((blackBackground || m_params.previewFormat == Format_GLTF) && XCaf::isShape(labelEntity))
+                previewShapes.emplace_back(gfxObject, labelEntity);
             auto itDisplayMode = m_params.m_driverDisplayModes.find(driver);
             if (itDisplayMode != m_params.m_driverDisplayModes.cend())
                 driver->applyDisplayMode(gfxObject, itDisplayMode->second);
@@ -453,19 +456,22 @@ bool ImageWriter::writeFile(const FilePath& filepath, TaskProgress* progress)
 
     // A missing texture decoder can leave only a black silhouette on the dark card.
     // Retry with the same shapes and camera, bypassing the material in this preview only.
-    if (!gltfObjects.empty()) {
+    if (!previewShapes.empty()) {
+        // Preserve intentional dark colors in exports. Only retry an entirely black image.
+        const double threshold = thumbnail ? 0.2 : 0.;
+        const int step = thumbnail ? 3 : 1;
         bool lit = false;
-        for (int y = 0; !lit && y < int(pixmap->Height()); y += 3) {
-            for (int x = 0; x < int(pixmap->Width()); x += 3) {
+        for (int y = 0; !lit && y < int(pixmap->Height()); y += step) {
+            for (int x = 0; x < int(pixmap->Width()); x += step) {
                 const auto rgb = pixmap->PixelColor(x, y).GetRGB();
-                if (rgb.Red() > 0.2 || rgb.Green() > 0.2 || rgb.Blue() > 0.2) {
+                if (rgb.Red() > threshold || rgb.Green() > threshold || rgb.Blue() > threshold) {
                     lit = true;
                     break;
                 }
             }
         }
         if (!lit) {
-            for (const auto& entry : gltfObjects) {
+            for (const auto& entry : previewShapes) {
                 gfxScene.eraseObject(entry.first);
                 auto neutral = makeOccHandle<AIS_Shape>(XCaf::shape(entry.second));
                 neutral->SetDisplayMode(AIS_Shaded);

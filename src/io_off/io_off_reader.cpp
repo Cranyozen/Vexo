@@ -119,9 +119,11 @@ T strToNum(std::string_view str)
 
 void getNonCommentLine(std::istream& istr, std::string& strLine)
 {
-    std::getline(istr >> std::ws, strLine);
-    while (!istr.eof() && !strLine.empty() && strLine.front() == '#')
-        std::getline(istr >> std::ws, strLine);
+    while (std::getline(istr >> std::ws, strLine)) {
+        if (!strLine.empty() && strLine.front() != '#')
+            return;
+    }
+    strLine.clear();
 }
 
 std::uint32_t strToColorComponent(std::string_view str)
@@ -167,6 +169,7 @@ bool OffReader::readFile(const FilePath& filepath, TaskProgress* progress)
     std::string strLine;
 
     skipUtf8Bom(ifs);
+    bool hasDimension = false;
     // Consume header keyword
     {
         getNonCommentLine(ifs, strLine);
@@ -174,38 +177,47 @@ bool OffReader::readFile(const FilePath& filepath, TaskProgress* progress)
             return fnError(OffReaderI18N::textIdTr("Unexpected end of file"));
 
         std::string_view headerKeyword = getWord(strLine);
-        if (!isAnyOf(headerKeyword, { "OFF", "COFF", "NOFF", "4OFF" }))
-            return fnError(OffReaderI18N::textIdTr("Wrong header keyword(should be [C][N][4]OFF"));
+        hasDimension = headerKeyword == "nOFF";
+        if (!hasDimension && !isAnyOf(headerKeyword, { "OFF", "COFF", "NOFF", "4OFF" }))
+            return fnError(OffReaderI18N::textIdTr("Wrong header keyword (expected OFF, COFF, NOFF, 4OFF or nOFF)"));
     }
 
     // Consume count of vertices/faces/edges
     int vertexCount = 0;
     int facetCount = 0;
     {
-        // Normally vertex/face/edge counts are specified on a dedicated line coming after OFF
-        // But for some files they are wrongly specified on the line containing OFF token, eg "OFF 24 12 0"
-        const auto arrayStrFirstLine = getWords<3>(strLine);
-        if (!arrayStrFirstLine[1].empty() && !arrayStrFirstLine[2].empty()) {
-            vertexCount = strToNum<int>(arrayStrFirstLine[1]);
-            facetCount = strToNum<int>(arrayStrFirstLine[2]);
+        // Counts may share a line with the header or follow it. In nOFF
+        // the first number gives the dimension, not the vertex count.
+        auto words = getWords<4>(strLine);
+        unsigned pos = 1;
+        if (hasDimension) {
+            if (words[pos].empty()) {
+                getNonCommentLine(ifs, strLine);
+                words = getWords<4>(strLine);
+                pos = 0;
+            }
+            if (words[pos++] != "3")
+                return fnError(OffReaderI18N::textIdTr("Only three-dimensional nOFF is supported"));
         }
-        else {
-            if (!ifs.good())
-                return fnError(OffReaderI18N::textIdTr("Unexpected end of file"));
 
+        if (words[pos].empty()) {
             getNonCommentLine(ifs, strLine);
-            const auto arrayStrCount = getWords<2>(strLine);
-            if (hasEmptyString(arrayStrCount))
-                return fnError(OffReaderI18N::textIdTr("No vertex or face count"));
-
-            vertexCount = strToNum<int>(arrayStrCount[0]);
-            facetCount = strToNum<int>(arrayStrCount[1]);
+            words = getWords<4>(strLine);
+            pos = 0;
         }
+        if (words[pos].empty() || words[pos + 1].empty())
+            return fnError(OffReaderI18N::textIdTr("No vertex or face count"));
+
+        vertexCount = strToNum<int>(words[pos]);
+        facetCount = strToNum<int>(words[pos + 1]);
     }
+
+    if (vertexCount <= 0 || facetCount < 0)
+        return fnError(OffReaderI18N::textIdTr("Invalid vertex or face count"));
 
     // Helper function for progress report
     auto fnUpdateProgress = [=]{
-        const auto total = vertexCount + facetCount;
+        const auto total = std::size_t(vertexCount) + facetCount;
         const auto current = m_vecVertex.size() + m_vecFacet.size();
         if (current % 100 || Cpp::cmpGreaterEqual(current, total))
             progress->setValue(MathUtils::toPercent(current, 0, total));
@@ -234,18 +246,24 @@ bool OffReader::readFile(const FilePath& filepath, TaskProgress* progress)
     }
 
     // Consume faces
-    m_vecAllFacetIndex.reserve(facetCount * 3);
+    m_vecAllFacetIndex.reserve(std::size_t(facetCount) * 3);
     m_vecFacet.reserve(facetCount);
     std::vector<std::string_view> vecWord;
     while (!ifs.eof() && Cpp::cmpLess(m_vecFacet.size(), facetCount)) {
         getNonCommentLine(ifs, strLine);
         getWords(strLine, vecWord);
+        if (vecWord.empty())
+            return fnError(OffReaderI18N::textIdTr("Unexpected end of file"));
+
         const Facet facet = { int(m_vecAllFacetIndex.size()), strToNum<int>(vecWord.front()) };
-        if (Cpp::cmpLess((vecWord.size() + 1), facet.vertexCount))
+        if (facet.vertexCount < 3 || Cpp::cmpLess(vecWord.size() - 1, facet.vertexCount))
             return fnError(OffReaderI18N::textIdTr("Inconsistent vertex count of face"));
 
         for (int i = 0; i < facet.vertexCount; ++i) {
             const int facetVertexId = strToNum<int>(vecWord.at(i + 1));
+            if (facetVertexId < 0 || facetVertexId >= vertexCount)
+                return fnError(OffReaderI18N::textIdTr("Invalid vertex index in face"));
+
             m_vecAllFacetIndex.push_back(facetVertexId);
         }
 
@@ -265,6 +283,9 @@ bool OffReader::readFile(const FilePath& filepath, TaskProgress* progress)
         m_vecFacet.push_back(std::move(facet));
         fnUpdateProgress();
     }
+
+    if (m_vecVertex.size() != std::size_t(vertexCount) || m_vecFacet.size() != std::size_t(facetCount))
+        return fnError(OffReaderI18N::textIdTr("Unexpected end of file"));
 
     return true;
 }

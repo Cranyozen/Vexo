@@ -59,7 +59,7 @@ jobs:
           sudo apt-get install -y qt6-base-dev qt6-base-private-dev qt6-svg-dev \
             libqt6opengl6-dev libqt6waylandclient6 libqt6wlshellintegration6 \
             libegl-dev libopengl-dev libxcb-cursor0 ninja-build patchelf \
-            libfreetype-dev libfontconfig-dev libfreeimage-dev rapidjson-dev libassimp-dev \
+            libfreetype-dev libfontconfig-dev libfreeimage-dev rapidjson-dev libdraco-dev libassimp-dev \
             xvfb xauth weston libgl1-mesa-dri locales dpkg-dev qt6-svg-plugins squashfs-tools
           sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15
 
@@ -124,6 +124,13 @@ jobs:
             display=(xvfb-run -a)
           fi
           "${display[@]}" ctest --test-dir build --output-on-failure --no-tests=error
+
+      - name: Verify Draco geometry decoding
+        if: runner.os == 'Linux'
+        run: |
+          # Import alone can succeed with an empty mesh. Expect one binary STL triangle.
+          build/vexo-conv --no-progress tests/inputs/draco_triangle.glb -e build/draco_triangle.stl
+          test "$(stat -c %s build/draco_triangle.stl)" = 134
 
       - name: Test native Wayland rendering without XWayland
         if: runner.os == 'Linux'

@@ -31,12 +31,18 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <fstream>
+#include <cstring>
+#include <unordered_map>
 
 #include <gp_Quaternion.hxx>
 #include <gp_Trsf.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <Image_Texture.hxx>
 #include <Poly_Triangulation.hxx>
 #include <TDataStd_Name.hxx>
@@ -273,6 +279,9 @@ OccHandle<Poly_Triangulation> creaseMesh(const aiMesh* mesh)
         }
         faces.emplace_back(ids[0],ids[1],ids[2]);
     }
+    if (faces.empty())
+        return {};
+
     const bool uv=mesh->HasTextureCoords(0) && mesh->mNumUVComponents[0]==2;
     auto tri=makeOccHandle<Poly_Triangulation>(int(groups.size()),int(faces.size()),uv);
     MeshUtils::allocateNormals(tri);
@@ -358,6 +367,57 @@ private:
 } // namespace
 
 // --
+// Blender 2.62 stored unused CustomDataLayer slots alongside active ones.
+// Some files have stale pointers in those slots. Assimp traverses the entire
+// allocation. Only clear the unused tail of verified 64-bit mesh layer blocks.
+static bool clearUnusedBlendLayers(const FilePath& path, std::vector<char>& bytes)
+{
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto size = file.tellg();
+    if (size < 36 || size > 256 * 1024 * 1024)
+        return false;
+    bytes.resize(size_t(size));
+    if (!file.seekg(0).read(bytes.data(), size) || std::memcmp(bytes.data(), "BLENDER-v262", 12))
+        return false;
+
+    auto number = [&](size_t offset, unsigned width = 4) {
+        uint64_t value = 0;
+        for (unsigned i = 0; i < width; ++i)
+            value |= uint64_t(static_cast<unsigned char>(bytes[offset + i])) << (8 * i);
+        return value;
+    };
+    struct Block { size_t start; uint64_t count; };
+    std::unordered_map<uint64_t, Block> layers;
+    std::vector<size_t> meshes;
+    for (size_t pos = 12; pos + 24 <= bytes.size();) {
+        const auto length = number(pos + 4);
+        const auto count = number(pos + 20);
+        if (length > bytes.size() - pos - 24)
+            return false;
+        if (!std::memcmp(&bytes[pos], "ME\0\0", 4) && length == 1216 && count == 1)
+            meshes.push_back(pos + 24);
+        if (!std::memcmp(&bytes[pos], "DATA", 4) && count && length == count * 104)
+            layers.emplace(number(pos + 8, 8), Block{pos + 24, count});
+        pos += 24 + size_t(length);
+    }
+
+    bool changed = false;
+    for (size_t mesh : meshes) {
+        // Mesh.vdata, edata and fdata in the little-endian 2.62 layout.
+        for (const size_t offset : {288, 456, 624}) {
+            const auto base = mesh + offset;
+            const auto it = layers.find(number(base, 8));
+            const auto used = number(base + 136);
+            const auto capacity = number(base + 140);
+            if (it == layers.end() || capacity != it->second.count || used >= capacity)
+                continue;
+            std::memset(&bytes[it->second.start + used * 104], 0, (capacity - used) * 104);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 // -- AssimpReader
 // --
 
@@ -368,6 +428,7 @@ public:
 
 bool AssimpReader::readFile(const FilePath& filepath, TaskProgress* progress)
 {
+    m_sceneOnly = false;
     m_vecTriangulation.clear();
     m_vecMaterial.clear();
     m_mapMaterialLabel.clear();
@@ -417,6 +478,22 @@ bool AssimpReader::readFile(const FilePath& filepath, TaskProgress* progress)
 #else
     read(filepath.u8string());
 #endif
+    if (!m_scene && extension == ".blend"
+            && std::string_view(m_importer.GetErrorString()).find("Failure resolving pointer") != std::string_view::npos) {
+        std::vector<char> copy;
+        if (clearUnusedBlendLayers(filepath, copy)) {
+            m_scene = m_importer.ReadFileFromMemory(copy.data(), copy.size(), flags, "blend");
+            if (m_scene)
+                this->messenger()->emitWarning("Ignored unused Blender mesh layer slots");
+        }
+    }
+    if (m_scene && m_scene->mRootNode && (m_scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE)
+            && ((extension == ".dae" && (m_scene->HasCameras() || m_scene->HasLights()))
+                || (extension == ".gltf" && !m_scene->HasMeshes() && m_scene->HasAnimations()))) {
+        // Assimp may supply a dummy mesh for scenes without renderable geometry.
+        m_sceneOnly = true;
+        return true;
+    }
     if (!m_scene || (m_scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) || !m_scene->mRootNode) {
         this->messenger()->emitError(m_importer.GetErrorString());
         return false;
@@ -432,24 +509,72 @@ bool AssimpReader::readFile(const FilePath& filepath, TaskProgress* progress)
     }
 #endif
 
+    if (!m_scene || !m_scene->mRootNode)
+        return false;
+
     // Create OpenCascade elements from the assimp meshes
-    //     mesh of triangles -> Poly_Triangulation
-    //     mesh lines -> Poly_Polygon3D
     m_vecTriangulation.resize(m_scene->mNumMeshes);
-    std::fill(m_vecTriangulation.begin(), m_vecTriangulation.end(), nullptr);
+    m_wireShapes.assign(m_scene->mNumMeshes, TopoDS_Shape{});
+    bool hasGeometry = false;
     for (unsigned i = 0; i < m_scene->mNumMeshes; ++i) {
         const aiMesh* mesh = m_scene->mMeshes[i];
+        if (!mesh->HasPositions())
+            continue;
+
+        BRep_Builder builder;
+        auto& wire = m_wireShapes[i];
+        if (!mesh->HasFaces()) {
+            // A vertex-only OBJ is a point cloud, not an empty mesh.
+            if (extension == ".obj") {
+                wire = BRepUtils::makeEmptyCompound();
+                for (unsigned j = 0; j < mesh->mNumVertices; ++j) {
+                    const auto& v = mesh->mVertices[j];
+                    builder.Add(wire, BRepBuilderAPI_MakeVertex(gp_Pnt(v.x, v.y, v.z)).Vertex());
+                }
+                hasGeometry = true;
+            }
+            continue;
+        }
+        bool onlyTriangles = true;
+        auto point = [&](unsigned index) {
+            const auto& p = mesh->mVertices[index];
+            return gp_Pnt(p.x, p.y, p.z);
+        };
+        for (unsigned j = 0; j < mesh->mNumFaces; ++j) {
+            const auto& face = mesh->mFaces[j];
+            for (unsigned k = 0; k < face.mNumIndices; ++k) {
+                if (face.mIndices[k] >= mesh->mNumVertices) {
+                    this->messenger()->emitError("Invalid mesh vertex index");
+                    return false;
+                }
+            }
+            if (face.mNumIndices == 3)
+                continue;
+            onlyTriangles = false;
+            TopoDS_Shape primitive;
+            if (face.mNumIndices == 1) {
+                primitive = BRepBuilderAPI_MakeVertex(point(face.mIndices[0])).Vertex();
+            }
+            else if (face.mNumIndices == 2) {
+                BRepBuilderAPI_MakeEdge edge(point(face.mIndices[0]), point(face.mIndices[1]));
+                if (edge.IsDone())
+                    primitive = edge.Edge();
+            }
+            if (!primitive.IsNull()) {
+                if (wire.IsNull())
+                    wire = BRepUtils::makeEmptyCompound();
+                builder.Add(wire, primitive);
+            }
+        }
         if (mesh->mPrimitiveTypes & aiPrimitiveType_TRIANGLE) {
-            auto triangulation = meshFile && !mesh->HasNormals() ? creaseMesh(mesh) : createOccTriangulation(mesh);
-            m_vecTriangulation.at(i) = triangulation;
+            m_vecTriangulation[i] = !onlyTriangles || (meshFile && !mesh->HasNormals())
+                    ? creaseMesh(mesh) : createOccTriangulation(mesh);
         }
-        else if (mesh->mPrimitiveTypes & aiPrimitiveType_LINE) {
-            // TODO Create and add a Poly_Polygon3D object
-            this->messenger()->emitWarning(AssimpReaderI18N::textIdTr("LINE primitives not supported yet"));
-        }
-        else {
-            this->messenger()->emitWarning(AssimpReaderI18N::textIdTr("Some primitive not supported"));
-        }
+        hasGeometry |= !wire.IsNull() || !m_vecTriangulation[i].IsNull();
+    }
+    if (!hasGeometry) {
+        this->messenger()->emitError(AssimpReaderI18N::textIdTr("No supported geometry found"));
+        return false;
     }
 
     for (unsigned i = 0; i < m_scene->mNumTextures; ++i) {
@@ -476,6 +601,25 @@ TDF_LabelSequence AssimpReader::transfer(DocumentPtr doc, TaskProgress* progress
         return {};
 
     m_mapNodeData.clear();
+
+    if (m_sceneOnly) {
+        TDF_LabelSequence labels;
+        auto add = [&](const std::string& name) {
+            const auto label = doc->newEntityLabel();
+            TDataStd_Name::Set(label, to_OccExtString(name));
+            labels.Append(label);
+        };
+        for (unsigned i = 0; i < m_scene->mNumCameras; ++i)
+            add("Camera " + decodeTextName(m_scene->mCameras[i]->mName.C_Str()));
+        for (unsigned i = 0; i < m_scene->mNumLights; ++i)
+            add("Light " + decodeTextName(m_scene->mLights[i]->mName.C_Str()));
+        for (unsigned i = 0; i < m_scene->mNumAnimations; ++i) {
+            const auto* anim = m_scene->mAnimations[i];
+            add(fmt::format("Animation {} ({} channels)", decodeTextName(anim->mName.C_Str()), anim->mNumChannels));
+        }
+        this->messenger()->emitWarning("Scene contains metadata only, no renderable mesh");
+        return labels;
+    }
 
     // Compute data for each aiNode object in the scene
     deep_aiNodeVisit(m_scene->mRootNode, [=](const aiNode* node) {
@@ -808,6 +952,12 @@ void AssimpReader::transferSceneNode(
         auto sceneMeshIndex = node->mMeshes[imesh];
         const aiMesh* mesh = m_scene->mMeshes[sceneMeshIndex];
         fnCallbackMesh(mesh);
+        const auto& wire = m_wireShapes.at(sceneMeshIndex);
+        if (!wire.IsNull()) {
+            const auto component = targetDoc->xcaf().shapeTool()->AddComponent(
+                    labelEntity, wire.Located(nodeAbsoluteTrsf));
+            TDataStd_Name::Set(XCaf::shapeReferred(component), to_OccExtString(nodeName));
+        }
         auto triangulation = m_vecTriangulation.at(sceneMeshIndex);
         if (!triangulation)
             continue; // Skip
