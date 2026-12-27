@@ -1,5 +1,6 @@
 /****************************************************************************
 ** Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
+** Modifications Copyright (c) 2026, Cranyozen
 ** SPDX-License-Identifier: BSD-2-Clause
 ****************************************************************************/
 
@@ -594,7 +595,7 @@ void TestBase::CafUtils_getNamedDataKeys_test()
     data->SetReal(L"double2", 15.06);
     data->SetByte(L"byte1", 31);
     data->SetString(L"string1", "Vexo");
-    data->SetString(L"string2", "Fougue");
+    data->SetString(L"string2", "Model");
 
     {
         const int cintArray1[] = { 1, 9, 2, 8, 3, 7, 4};

@@ -1,5 +1,6 @@
 /****************************************************************************
 ** Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
+** Modifications Copyright (c) 2026, Cranyozen
 ** SPDX-License-Identifier: BSD-2-Clause
 ****************************************************************************/
 
@@ -636,8 +637,7 @@ int main(int argc, char* argv[])
 
     Vexo::QtOpenGlUtils::platformSetup(argc, argv);
 
-    QCoreApplication::setOrganizationName("Fougue");
-    QCoreApplication::setOrganizationDomain("www.fougue.pro");
+    QCoreApplication::setOrganizationName("Vexo");
     QCoreApplication::setApplicationName("Vexo");
     QCoreApplication::setApplicationVersion(QString::fromUtf8(Vexo::strVersion));
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -656,12 +656,6 @@ int main(int argc, char* argv[])
 
     QSettings settings;
     settings.setFallbacksEnabled(false);
-    if (settings.allKeys().isEmpty()) {
-        QSettings legacy(QCoreApplication::organizationName(), QStringLiteral("Mayo"));
-        legacy.setFallbacksEnabled(false);
-        for (const QString& key : legacy.allKeys())
-            settings.setValue(key, legacy.value(key));
-    }
     if (!settings.contains("application/language"))
         settings.setValue("application/language", QStringLiteral("zh"));
     settings.sync();

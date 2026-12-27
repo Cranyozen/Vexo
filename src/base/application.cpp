@@ -1,5 +1,6 @@
 /****************************************************************************
 ** Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
+** Modifications Copyright (c) 2026, Cranyozen
 ** SPDX-License-Identifier: BSD-2-Clause
 ****************************************************************************/
 
@@ -158,7 +159,6 @@ void Application::defineVexoFormat(const ApplicationPtr& app)
     if (!app)
         return;
 
-    constexpr auto strFougueCopyright = "Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>";
     app->DefineFormat(
         Document::NameFormatBinary,
         to_OccAsciiString(ApplicationI18N::textIdTr("Binary Vexo Document Format")),
@@ -171,7 +171,7 @@ void Application::defineVexoFormat(const ApplicationPtr& app)
         to_OccAsciiString(ApplicationI18N::textIdTr("XML Vexo Document Format")),
         "myx",
         makeOccHandle<Document::FormatXmlRetrievalDriver>(app),
-        makeOccHandle<XmlXCAFDrivers_DocumentStorageDriver>(strFougueCopyright)
+        makeOccHandle<XmlXCAFDrivers_DocumentStorageDriver>("Vexo")
     );
 }
 

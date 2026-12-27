@@ -1107,10 +1107,6 @@ Si actif, la déflection utilisée pour la polygonisation de chaque arête sera 
         <translation>À propos</translation>
     </message>
     <message>
-        <source>Vexo By Fougue Ltd.</source>
-        <translation type="vanished">Vexo par EURL Fougue</translation>
-    </message>
-    <message>
         <location filename="../src/app/dialog_about.ui" line="53"/>
         <source>Vexo</source>
         <translation>Vexo</translation>

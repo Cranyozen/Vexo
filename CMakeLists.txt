@@ -1,5 +1,6 @@
 #****************************************************************************
 #* Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
+#* Modifications Copyright (c) 2026, Cranyozen
 #* SPDX-License-Identifier: BSD-2-Clause
 #****************************************************************************
 
@@ -57,8 +58,8 @@ if(MSVC AND CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_CXX_COMPILER_ID STREQUAL "
     set(CMAKE_CL_SHOWINCLUDES_PREFIX "${CMAKE_MATCH_1}")
 endif()
 
-set(Vexo_CompanyName "Fougue SAS")
-set(Vexo_Copyright "Copyright (c) 2016, ${Vexo_CompanyName}")
+set(Vexo_CompanyName "Vexo")
+set(Vexo_Copyright "Copyright (c) 2016, Fougue SAS. Modifications Copyright (c) 2026, Cranyozen")
 set(VexoApp_Description  ${PROJECT_DESCRIPTION})
 set(VexoConv_Description "VexoConv - Open-source 3D CAD converter(CLI)")
 
@@ -664,7 +665,7 @@ if(Vexo_BuildApp)
             MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
             MACOSX_BUNDLE_COPYRIGHT ${Vexo_Copyright}
             MACOSX_BUNDLE_ICON_FILE appicon.icns
-            MACOSX_BUNDLE_GUI_IDENTIFIER "pro.fougue.vexo"  # See QTBUG-135882
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.github.cranyozen.vexo"  # See QTBUG-135882
             MACOSX_BUNDLE TRUE
             WIN32_EXECUTABLE TRUE
             AUTOMOC ON  AUTOUIC ON  AUTORCC ON

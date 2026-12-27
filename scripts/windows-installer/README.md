@@ -41,7 +41,7 @@
 - 默认安装目录：`%LOCALAPPDATA%\Programs\Vexo`；所有注册项与快捷方式面向当前用户（`HKCU`、桌面、当前用户开始菜单），无需管理员权限。交互向导支持修改安装位置（“浏览...”文件夹选择框），以及桌面快捷方式、开始菜单快捷方式和文件关联选项。
 - 文件打开方式：注册 23 个常用扩展名，ProgID `Vexo.Model`，写入 `OpenWithProgids` 与 `Software\Vexo\Capabilities`，不强行修改系统默认应用。
 - 升级：静默模式或交互向导检测到已有安装时沿用注册的安装位置，直接释放新版本到暂存目录后原子替换；快捷方式与关联按当前选项重建/更新或移除。
-- 卸载：`uninstall.exe` 先复制到 `%TEMP%\VexoUninstall-*.exe` 再重新启动，避免锁定安装目录中的原文件。卸载会先尝试关闭该目录下运行的 `vexo.exe`/`vexo-conv.exe`（交互模式询问，静默模式直接结束），按清单删除文件与空目录，清理本安装拥有的快捷方式、文件关联（含应用注册的 `Vexo.Model.<扩展名>` ProgID）与卸载条目，并删除临时副本。`/PURGEDATA` 额外清理 `%LOCALAPPDATA%\Fougue\Vexo`、`%APPDATA%\Fougue\Vexo` 与 `HKCU\Software\Fougue\Vexo`。
+- 卸载：`uninstall.exe` 先复制到 `%TEMP%\VexoUninstall-*.exe` 再重新启动，避免锁定安装目录中的原文件。卸载会先尝试关闭该目录下运行的 `vexo.exe`/`vexo-conv.exe`（交互模式询问，静默模式直接结束），按清单删除文件与空目录，清理本安装拥有的快捷方式、文件关联（含应用注册的 `Vexo.Model.<扩展名>` ProgID）与卸载条目，并删除临时副本。`/PURGEDATA` 额外清理 `%LOCALAPPDATA%\Vexo\Vexo`、`%APPDATA%\Vexo\Vexo` 与 `HKCU\Software\Vexo\Vexo`。
 - 升级会保留旧清单以外的文件，遇到路径冲突会中止。已有非空安装目录缺少有效清单时，升级和卸载均会停止。请先恢复清单，或备份个人文件后手动清理。
 - 被占用的文件会通过 `MOVEFILE_DELAY_UNTIL_REBOOT` 安排重启后删除，并在卸载完成页提示；无法安排的删除错误会保留清单与卸载条目，便于重试。
 

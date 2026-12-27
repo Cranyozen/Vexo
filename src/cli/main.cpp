@@ -1,5 +1,6 @@
 /****************************************************************************
 ** Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
+** Modifications Copyright (c) 2026, Cranyozen
 ** SPDX-License-Identifier: BSD-2-Clause
 ****************************************************************************/
 
@@ -519,8 +520,7 @@ int main(int argc, char* argv[])
     qInstallMessageHandler(&Vexo::LogMessageHandler::qtHandler);
 
     // Configure and create Qt application object
-    QCoreApplication::setOrganizationName("Fougue");
-    QCoreApplication::setOrganizationDomain("www.fougue.pro");
+    QCoreApplication::setOrganizationName("Vexo");
     QCoreApplication::setApplicationName("VexoConv");
     QCoreApplication::setApplicationVersion(QString::fromUtf8(Vexo::strVersion));
     QCoreApplication app(argc, argv);

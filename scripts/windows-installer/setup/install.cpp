@@ -386,9 +386,9 @@ std::wstring EnvOrKnown(const KNOWNFOLDERID& id, const wchar_t* envName)
 void PurgeUserData(OpResult& result)
 {
     const std::wstring localRoot = JoinPath(EnvOrKnown(FOLDERID_LocalAppData, L"LOCALAPPDATA"),
-                                            L"Fougue\\Vexo");
+                                            L"Vexo\\Vexo");
     const std::wstring roamingRoot = JoinPath(EnvOrKnown(FOLDERID_RoamingAppData, L"APPDATA"),
-                                              L"Fougue\\Vexo");
+                                              L"Vexo\\Vexo");
     for (const std::wstring& root : {localRoot, roamingRoot}) {
         if (root.size() > 8) {
             std::error_code ec;
@@ -404,7 +404,7 @@ void PurgeUserData(OpResult& result)
             }
         }
     }
-    if (!RegDeleteTreeIfExists(HKCU, L"Software\\Fougue\\Vexo", nullptr)) {
+    if (!RegDeleteTreeIfExists(HKCU, L"Software\\Vexo\\Vexo", nullptr)) {
         if (!result.warning.empty())
             result.warning += L"\n";
         result.warning += Loc(L"无法删除注册表中的 Vexo 设置。",

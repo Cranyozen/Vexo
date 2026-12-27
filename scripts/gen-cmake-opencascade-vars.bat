@@ -2,6 +2,7 @@
 
 REM ****************************************************************************
 REM * Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
+REM * Modifications Copyright (c) 2026, Cranyozen
 REM * SPDX-License-Identifier: BSD-2-Clause
 REM ****************************************************************************
 
