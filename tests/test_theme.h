@@ -8,8 +8,6 @@
 #include <QtCore/QObject>
 #include <QtTest/QtTest>
 
-class QApplication;
-
 namespace Vexo {
 
 class TestTheme : public QObject {
@@ -21,11 +19,11 @@ private slots:
     void RefreshSelectionHighlight_test();
     void RecentThumbnailRefresh_test();
     void ThumbnailFraming_test();
-    void initTestCase();
+#ifdef VEXO_USE_EGL
+    void EglViewport_test();
+    void OffscreenViewport_test();
+#endif
     void cleanupTestCase();
-
-private:
-    QApplication* m_app = nullptr;
 };
 
 } // namespace Vexo

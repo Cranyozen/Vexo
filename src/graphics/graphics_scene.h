@@ -20,7 +20,7 @@ namespace Vexo {
 // It's a wrapper(incomplete though) around AIS_InteractiveContext to provide a more consistent API
 class GraphicsScene {
 public:
-    GraphicsScene();
+    explicit GraphicsScene(const OccHandle<Graphic3d_GraphicDriver>& driver = {});
     ~GraphicsScene();
 
     // Not copyable

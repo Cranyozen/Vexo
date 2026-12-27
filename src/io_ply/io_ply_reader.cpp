@@ -41,6 +41,19 @@ bool PlyReader::readFile(const FilePath& filepath, TaskProgress* /*progress*/)
     m_vecNormalCoord.clear();
     bool assumeTriangles = true;
 
+    // Some ASCII point-cloud writers leave an unused face index list at
+    // the end of the vertex declaration. ASCII records are line-delimited,
+    // so the trailing list can be ignored without shifting other columns.
+    if (reader.file_type() == miniply::PLYFileType::ASCII && reader.num_elements() == 1
+            && reader.element_is(miniply::kPLYVertexElement)) {
+        auto* vertices = reader.get_element(0);
+        if (!vertices->properties.empty() && vertices->properties.back().name == "vertex_indices"
+                && vertices->properties.back().countType != miniply::PLYPropertyType::None) {
+            vertices->properties.pop_back();
+            vertices->calculate_offsets();
+        }
+    }
+
     // Guess if PLY faces are triangles
     uint32_t faceIdxs[3] = {};
     if (assumeTriangles) {

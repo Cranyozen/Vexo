@@ -24,6 +24,7 @@ public:
 private:
     OccHandle<Poly_Triangulation> m_mesh;
     FilePath m_baseFilename;
+    bool m_emptySolid = false;
 };
 
 // Opencascade-based writer for STL file format

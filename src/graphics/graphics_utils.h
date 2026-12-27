@@ -12,11 +12,8 @@
 #include <Graphic3d_Vec2.hxx>
 #include <Quantity_Color.hxx>
 
-// Note: can't include Aspect_DisplayConnection.hxx as this is causing name conflicts 
-// with XLib in other files(with GraphicsObjectDriver::Support::None)
-// This seems to happen only for OpenCascade <= v7.5
-class Aspect_DisplayConnection;
 class Aspect_Grid;
+class Graphic3d_GraphicDriver;
 class Aspect_Window;
 class AIS_InteractiveContext;
 class AIS_InteractiveObject;
@@ -29,6 +26,13 @@ class TopLoc_Location;
 class gp_Dir;
 
 namespace Vexo {
+
+#ifdef VEXO_USE_EGL
+OccHandle<Graphic3d_GraphicDriver> graphicsCreateHeadlessDriver();
+#endif
+
+OccHandle<Aspect_Window> graphicsCreateVirtualWindow(
+        const OccHandle<Graphic3d_GraphicDriver>& driver, int width, int height);
 
 struct GraphicsUtils {
 
@@ -68,7 +72,6 @@ struct GraphicsUtils {
     static int AspectWindow_width(const OccHandle<Aspect_Window>& wnd);
     static int AspectWindow_height(const OccHandle<Aspect_Window>& wnd);
     static Graphic3d_Vec2i AspectWindow_size(const OccHandle<Aspect_Window>& wnd);
-    static OccHandle<Aspect_DisplayConnection> AspectDisplayConnection_create();
 
     static void Gfx3dClipPlane_setCappingHatch(
         const OccHandle<Graphic3d_ClipPlane>& plane, Aspect_HatchStyle hatch

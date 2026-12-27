@@ -10,8 +10,6 @@
 
 #include <functional>
 
-class QGuiApplication;
-
 namespace Vexo {
 
 class TestApp : public QObject {
@@ -39,13 +37,8 @@ private slots:
 
     void QtGuiUtils_test();
 
-    void initTestCase();
-    void cleanupTestCase();
-
 private:
     void runWithinEventLoop(const std::function<void()>& fn, int delayMSec = 100);
-
-    QGuiApplication* m_app = nullptr;
 };
 
 } // namespace Vexo

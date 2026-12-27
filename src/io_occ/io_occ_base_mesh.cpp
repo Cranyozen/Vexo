@@ -5,6 +5,10 @@
 
 #include "io_occ_base_mesh.h"
 #include "io_occ_text_names.h"
+#include <common/vexo_config.h>
+#ifdef VEXO_HAVE_ASSIMP
+#include "../io_assimp/io_assimp_reader.h"
+#endif
 
 #include "../base/caf_utils.h"
 #include "../base/document.h"
@@ -115,7 +119,23 @@ TDF_LabelSequence OccBaseMeshReader::transfer(DocumentPtr doc, TaskProgress* pro
     const TDF_LabelSequence seqMark = doc->xcaf().topLevelFreeShapes();
     auto indicator = makeOccHandle<OccProgressIndicator>(progress);
     m_reader.Perform(m_filepath.u8string().c_str(), TKernelUtils::start(indicator));
-    const TDF_LabelSequence seqShapeLabel = doc->xcaf().diffTopLevelFreeShapes(seqMark);
+    TDF_LabelSequence seqShapeLabel = doc->xcaf().diffTopLevelFreeShapes(seqMark);
+    if (seqShapeLabel.IsEmpty() && !TaskProgress::isAbortRequested(progress)) {
+        this->retryFailedRead(m_filepath, progress);
+        seqShapeLabel = doc->xcaf().diffTopLevelFreeShapes(seqMark);
+    }
+#ifdef VEXO_HAVE_ASSIMP
+    // OCCT's OBJ reader expects faces. Point clouds and polylines need
+    // a reader that retains the individual primitives.
+    const auto ext = m_filepath.extension().u8string();
+    if (seqShapeLabel.IsEmpty() && (ext == ".obj" || ext == ".OBJ")
+            && !TaskProgress::isAbortRequested(progress)) {
+        AssimpReader fallback;
+        fallback.setMessenger(this->messenger());
+        if (fallback.readFile(m_filepath, progress))
+            return fallback.transfer(doc, progress);
+    }
+#endif
     for (const TDF_Label& shapeLabel : seqShapeLabel)
         deepFixInstanceScaling(shapeLabel, this->messenger());
 

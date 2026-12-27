@@ -11,11 +11,6 @@ foreach(dll IN LISTS toolkits)
     foreach(package IN LISTS packages)
         file(STRINGS "${OCCT_SOURCE}/src/${package}/FILES" files REGEX "[.](cxx|cpp|c)$")
         foreach(file IN LISTS files)
-            # The OCCT 7.9.0 FILES manifests list three absent translation units.
-            if("${package}/${file}" MATCHES "^(DE/DE_ShapeFixParameters|TopClass/TopClass(_SolidExplorer)?)[.]cxx$"
-               AND NOT EXISTS "${OCCT_SOURCE}/src/${package}/${file}")
-                continue()
-            endif()
             list(APPEND sources "${OCCT_SOURCE}/src/${package}/${file}")
             # Dynamic plugins each export PLUGINFACTORY. Vexo registers its
             # document drivers directly when linked into a single executable.

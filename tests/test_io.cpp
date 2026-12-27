@@ -28,6 +28,10 @@
 #include "../src/io_ply/io_ply_writer.h"
 #include <common/vexo_config.h>
 
+#ifdef VEXO_HAVE_ASSIMP
+#include "../src/io_assimp/io_assimp.h"
+#endif
+#include <TopExp_Explorer.hxx>
 #include <BRep_Tool.hxx>
 #include <Interface_ParamType.hxx>
 #include <Interface_Static.hxx>
@@ -80,8 +84,32 @@ void TestIO::decodeTextName()
 void TestIO::importModel_data()
 {
     QTest::addColumn<QString>("filename");
+    QTest::newRow("empty solid") << QStringLiteral("empty_solid.stl");
+    QTest::newRow("PLY point list") << QStringLiteral("point_list.ply");
     for (const char* name : { "cube.step", "cube.iges", "cube.brep", "cube.stla", "cube.stlb", "cube.obj" })
         QTest::newRow(name) << QString::fromLatin1(name);
+#if OCC_VERSION_HEX >= 0x070900
+    QTest::newRow("UTF-16 OBJ") << QStringLiteral("utf16be.obj");
+    QTest::newRow("VRML Switch") << QStringLiteral("switch.wrl");
+#ifdef OPENCASCADE_HAVE_RAPIDJSON
+    QTest::newRow("glTF media type") << QStringLiteral("embedded.gltf");
+#ifdef VEXO_HAVE_ASSIMP
+    QTest::newRow("empty scene") << QStringLiteral("empty_scene.gltf");
+    QTest::newRow("glTF strip") << QStringLiteral("strip.gltf");
+#if OCC_VERSION_HEX < 0x080000
+    QTest::newRow("meshopt") << QStringLiteral("compressed.gltf");
+    QTest::newRow("glTF quantization") << QStringLiteral("quantized.gltf");
+#endif
+#endif
+#endif
+    QTest::newRow("VRML ambient intensity") << QStringLiteral("ambient_overflow.wrl");
+#endif
+#ifdef VEXO_HAVE_ASSIMP
+    QTest::newRow("camera only") << QStringLiteral("camera_only.dae");
+    QTest::newRow("OBJ lines") << QStringLiteral("edge_only.obj");
+    QTest::newRow("OBJ points") << QStringLiteral("points_only.obj");
+    QTest::newRow("3MF empty sibling") << QStringLiteral("empty_and_valid.3mf");
+#endif
 }
 
 void TestIO::importModel()
@@ -93,6 +121,85 @@ void TestIO::importModel()
     QVERIFY(m_ioSystem->importInDocument().targetDocument(doc).withFilepath(path).execute());
     QVERIFY(doc->entityCount() > 0);
     QVERIFY(!doc->firstEntityNodeLabel().IsNull());
+    if (filename == "empty_scene.gltf" || filename == "empty_solid.stl" || filename == "camera_only.dae") {
+        QVERIFY(!XCaf::isShape(doc->firstEntityNodeLabel()));
+        return;
+    }
+    if (filename == "point_list.ply")
+        return;
+    const auto shape = doc->xcaf().shape(doc->firstEntityNodeLabel());
+    if (filename == "edge_only.obj")
+        QVERIFY(TopExp_Explorer(shape, TopAbs_EDGE).More());
+    if (filename == "points_only.obj")
+        QVERIFY(TopExp_Explorer(shape, TopAbs_VERTEX).More());
+    if (filename == "quantized.gltf" || filename == "strip.gltf"
+            || filename == "embedded.gltf" || filename == "compressed.gltf") {
+        TopExp_Explorer faces(shape, TopAbs_FACE);
+        QVERIFY(faces.More());
+        TopLoc_Location loc;
+        const auto mesh = BRep_Tool::Triangulation(TopoDS::Face(faces.Current()), loc);
+        QVERIFY(!mesh.IsNull());
+        QCOMPARE(mesh->NbTriangles(), filename == "strip.gltf" ? 2 : 1);
+        if (filename == "quantized.gltf" || filename == "compressed.gltf") {
+            const auto a = mesh->Node(1).Transformed(loc.Transformation());
+            const auto b = mesh->Node(2).Transformed(loc.Transformation());
+            const double expected = filename == "compressed.gltf" ? 2. : 1.;
+            QVERIFY(std::abs(a.Distance(b) - expected) < 1.e-6);
+        }
+    }
+}
+
+void TestIO::offDimension()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    for (const char* header : { "nOFF\t3\t3 1 0", "nOFF\n3\n3 1 0", "nOFF 2 3 1 0" }) {
+        QFile file(dir.filePath("dimension.off"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(header);
+        file.write("\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n");
+        file.close();
+        auto app = makeOccHandle<Application>();
+        auto doc = app->newDocument();
+        const bool expected = !QByteArray(header).startsWith("nOFF 2");
+        QCOMPARE(m_ioSystem->importInDocument().targetDocument(doc)
+                     .withFilepath(file.fileName().toStdString()).execute(), expected);
+        QCOMPARE(doc->entityCount(), expected ? 1 : 0);
+    }
+}
+
+void TestIO::invalidOffFaces()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    for (const char* face : { "3 0 1", "3 0 1 3", "3 0 -1 2", "0", "" }) {
+        QFile file(dir.filePath("broken.off"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("OFF\n3 1 0\n0 0 0\n1 0 0\n0 1 0\n");
+        file.write(face);
+        file.close();
+        auto app = makeOccHandle<Application>();
+        auto doc = app->newDocument();
+        QVERIFY(!m_ioSystem->importInDocument().targetDocument(doc)
+                         .withFilepath(file.fileName().toStdString()).execute());
+        QCOMPARE(doc->entityCount(), 0);
+    }
+}
+
+void TestIO::shortAxisEllipseArc()
+{
+    auto app = makeOccHandle<Application>();
+    auto doc = app->newDocument();
+    QVERIFY(m_ioSystem->importInDocument().targetDocument(doc)
+                    .withFilepath("tests/inputs/short_axis_arc.dxf").execute());
+    QVERIFY(doc->entityCount() > 0);
+    TopExp_Explorer edges(doc->xcaf().shape(doc->firstEntityNodeLabel()), TopAbs_EDGE);
+    QVERIFY(edges.More());
+    double first, last;
+    const auto curve = BRep_Tool::Curve(TopoDS::Edge(edges.Current()), first, last);
+    QVERIFY(!curve.IsNull());
+    QVERIFY(curve->Value(first).Distance(gp_Pnt(3, 4, 0)) < 1.e-6);
+    QVERIFY(curve->Value(last).Distance(gp_Pnt(-8, 6, 0)) < 1.e-6);
 }
 
 void TestIO::failedImportPreservesModel()
@@ -611,6 +718,9 @@ void TestIO::initTestCase()
 {
     m_ioSystem = new IO::System;
 
+#ifdef VEXO_HAVE_ASSIMP
+    m_ioSystem->addFactoryReader(IO::AssimpFactoryReader::create());
+#endif
     m_ioSystem->addFactoryReader(std::make_unique<IO::DxfFactoryReader>());
     m_ioSystem->addFactoryReader(std::make_unique<IO::OccFactoryReader>());
     m_ioSystem->addFactoryReader(std::make_unique<IO::OffFactoryReader>());

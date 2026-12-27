@@ -29,6 +29,9 @@ public:
 
 protected:
     void applyParameters() override;
+#if OCC_VERSION_HEX >= OCC_VERSION_CHECK(7, 9, 0)
+    void retryFailedRead(const FilePath& filepath, TaskProgress* progress) override;
+#endif
 
 private:
     class Properties;

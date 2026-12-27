@@ -867,6 +867,18 @@ QIcon liveThemeIcon(Theme::Icon role)
         {
             return vexoTheme()->icon(m_role).pixmap(size, mode, state);
         }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+        {
+            // Forward the target window's scale instead of applying the screen scale again.
+#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
+            const QSize logicalSize = size / scale;
+#else
+            const QSize logicalSize = size;
+#endif
+            return vexoTheme()->icon(m_role).pixmap(logicalSize, scale, mode, state);
+        }
+#endif
     private:
         Theme::Icon m_role;
     };
