@@ -1,5 +1,6 @@
 /****************************************************************************
 +** Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
++** Modifications Copyright (c) 2026, Cranyozen
 +** All rights reserved.
 +** See license at https://github.com/fougue/mayo/blob/master/LICENSE.txt
 +****************************************************************************/

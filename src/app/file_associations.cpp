@@ -140,7 +140,7 @@ QString writeAssociations(const QStringList& types, const QStringList& selected)
 QString desktopPath()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-            + "/applications/pro.fougue.vexo-open.desktop";
+            + "/applications/vexo-open.desktop";
 }
 
 QString writeAssociations(const QStringList&, const QStringList& mimeTypes)
@@ -485,7 +485,7 @@ void FileAssociations::apply(bool makeDefault)
                     "Registered. Open Windows Settings → Apps → Default apps.",
                     "Ouvrez Paramètres → Applications → Applications par défaut."));
 #elif defined(Q_OS_LINUX)
-    QStringList arguments{"default", "pro.fougue.vexo-open.desktop"};
+    QStringList arguments{"default", "vexo-open.desktop"};
     arguments.append(selected);
     QProcess process;
     process.start("xdg-mime", arguments);

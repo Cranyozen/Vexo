@@ -39,9 +39,9 @@ $installLog = Join-Path $artifacts 'install.log'
 $upgradeLog = Join-Path $artifacts 'upgrade.log'
 $uninstallLog = Join-Path $artifacts 'uninstall.log'
 $negativeLog = Join-Path $artifacts 'negative.log'
-$localData = Join-Path $env:LOCALAPPDATA 'Fougue\Vexo'
-$roamingData = Join-Path $env:APPDATA 'Fougue\Vexo'
-$settingsKey = 'Software\Fougue\Vexo'
+$localData = Join-Path $env:LOCALAPPDATA 'Vexo\Vexo'
+$roamingData = Join-Path $env:APPDATA 'Vexo\Vexo'
+$settingsKey = 'Software\Vexo\Vexo'
 $purgeData = $false
 $oldQtBoxes = $env:QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES
 $uninstallStarted = $false
@@ -373,13 +373,13 @@ try {
 
     # 8. Optional removal of settings and caches, only when no real user data exists.
     $purgeData = -not (Test-Path -LiteralPath $localData) -and -not (Test-Path -LiteralPath $roamingData) -and
-                 -not (Test-RegKey $settingsKey) -and -not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Fougue'))
+                 -not (Test-RegKey $settingsKey) -and -not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Vexo'))
     if ($purgeData) {
         New-Item -ItemType Directory -Force -Path $localData | Out-Null
         New-Item -ItemType Directory -Force -Path $roamingData | Out-Null
         Set-Content -LiteralPath (Join-Path $localData 'installer-test-sentinel.txt') -Value 'cache' -Encoding ascii
         Set-Content -LiteralPath (Join-Path $roamingData 'installer-test-sentinel.txt') -Value 'settings' -Encoding ascii
-        $settings = $hkcu.CreateSubKey('Software\Fougue\Vexo')
+        $settings = $hkcu.CreateSubKey($settingsKey)
         try { $settings.SetValue('InstallerTest', '1', [Microsoft.Win32.RegistryValueKind]::String) }
         finally { $settings.Dispose() }
     }

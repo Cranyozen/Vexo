@@ -1,5 +1,6 @@
 /****************************************************************************
 ** Copyright (c) 2016, Fougue SAS <https://www.fougue.pro>
+** Modifications Copyright (c) 2026, Cranyozen
 ** SPDX-License-Identifier: BSD-2-Clause
 ****************************************************************************/
 
@@ -278,7 +279,7 @@ static std::string queryGlVersionString()
     return reinterpret_cast<const char*>(glVersion);
 }
 
-static void initOccView()
+static bool initOccView()
 {
     // Use QOpenGLWidget if possible
     const auto& propForceOpenGlFallbackWidget = AppModule::get()->properties()->forceOpenGlFallbackWidget;
@@ -294,17 +295,17 @@ static void initOccView()
         if (!glVersion.isNull() && glVersion.majorVersion() >= 2) { // Requires at least OpenGL version >= 2.0
             setFunctionCreateGraphicsDriver(&QOpenGLWidgetOccView::createCompatibleGraphicsDriver);
             IWidgetOccView::setCreator(&QOpenGLWidgetOccView::create);
+            return true;
         }
         else {
             qWarning() << "No compatible Qt OpenGL context, using the fallback viewport";
         }
     }
+    return false;
 }
 
 static void initGui(GuiApplication* guiApp)
 {
-    initOccView();
-
     // Register Graphics entity drivers
     guiApp->addGraphicsObjectDriver(makeOccHandle<GraphicsShapeObjectDriver>());
     guiApp->addGraphicsObjectDriver(makeOccHandle<GraphicsMeshObjectDriver>());
@@ -404,6 +405,7 @@ static int runApp(QCoreApplication* qtApp)
 
     // Initialize Gui application
     auto guiApp = std::make_unique<GuiApplication>(app);
+    const bool usesOpenGLWidget = initOccView();
     initGui(guiApp.get());
 
     // Register providers to query document tree node properties
@@ -526,6 +528,12 @@ static int runApp(QCoreApplication* qtApp)
 
     // Create MainWindow
     MainWindow mainWindow(guiApp.get());
+    // Qt 6.4+ can recreate a visible native window when its first QOpenGLWidget
+    // is added. Select the OpenGL surface before restoring or showing the window.
+    if (usesOpenGLWidget && QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)) {
+        auto surfaceHint = new QOpenGLWidget(&mainWindow);
+        surfaceHint->hide();
+    }
     mainWindow.setWindowTitle(QCoreApplication::applicationName());
     appModule->signalMessage.connectSlot(&MainWindow::showMessage, &mainWindow);
 
@@ -629,8 +637,7 @@ int main(int argc, char* argv[])
 
     Vexo::QtOpenGlUtils::platformSetup(argc, argv);
 
-    QCoreApplication::setOrganizationName("Fougue");
-    QCoreApplication::setOrganizationDomain("www.fougue.pro");
+    QCoreApplication::setOrganizationName("Vexo");
     QCoreApplication::setApplicationName("Vexo");
     QCoreApplication::setApplicationVersion(QString::fromUtf8(Vexo::strVersion));
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -649,12 +656,6 @@ int main(int argc, char* argv[])
 
     QSettings settings;
     settings.setFallbacksEnabled(false);
-    if (settings.allKeys().isEmpty()) {
-        QSettings legacy(QCoreApplication::organizationName(), QStringLiteral("Mayo"));
-        legacy.setFallbacksEnabled(false);
-        for (const QString& key : legacy.allKeys())
-            settings.setValue(key, legacy.value(key));
-    }
     if (!settings.contains("application/language"))
         settings.setValue("application/language", QStringLiteral("zh"));
     settings.sync();
