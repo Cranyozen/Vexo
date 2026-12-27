@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.16)
 
 set(Vexo_VersionMajor 0)
 set(Vexo_VersionMinor 0)
-set(Vexo_VersionPatch 1)
+set(Vexo_VersionPatch 2)
 set(Vexo_Version ${Vexo_VersionMajor}.${Vexo_VersionMinor}.${Vexo_VersionPatch})
 
 project(
