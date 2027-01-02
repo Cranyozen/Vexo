@@ -8,6 +8,7 @@
 
 #include "../base/filepath.h"
 #include "../base/property_builtins.h"
+#include "../shell/preview_format.h"
 
 #include <QtCore/QByteArray>
 #include <QtCore/QSize>
@@ -24,7 +25,7 @@ class GuiDocument;
 struct Thumbnail {
     QByteArray imageData; // PNG
     int64_t imageCacheKey = -1;
-    static QSize renderSize() { return { 912, 576 }; }
+    static QSize renderSize() { return { PreviewFormat::width, PreviewFormat::height }; }
     // Version tag for the transparent RGBA thumbnail format.
     static QString renderVersion();
     bool isCurrent() const;

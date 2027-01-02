@@ -15,10 +15,8 @@
 
 namespace Vexo {
 
-// Bump this when changing the camera, lighting, display mode or alpha format.
 // The background is drawn by the home page, so a transparent thumbnail works
 // in every appearance without re-rendering.
-static const auto transparentRenderVersion = QStringLiteral("vexo-10-transparent");
 static const auto versionKey = QStringLiteral("VexoPreview");
 
 static bool hasContent(const QImage& img)
@@ -48,7 +46,7 @@ bool Thumbnail::isCurrent() const
 
 QString Thumbnail::renderVersion()
 {
-    return transparentRenderVersion;
+    return QString::fromLatin1(PreviewFormat::version);
 }
 
 bool Thumbnail::setRendered(const Image_PixMap& pixels)

@@ -58,7 +58,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qt6-base-dev qt6-base-private-dev qt6-svg-dev \
             libqt6opengl6-dev libqt6waylandclient6 libqt6wlshellintegration6 \
-            libegl-dev libopengl-dev libxcb-cursor0 ninja-build patchelf \
+            libegl-dev libopengl-dev libxcb-cursor0 ninja-build patchelf zlib1g-dev \
             libfreetype-dev libfontconfig-dev libfreeimage-dev rapidjson-dev libdraco-dev libassimp-dev \
             xvfb xauth weston libgl1-mesa-dri locales dpkg-dev qt6-svg-plugins squashfs-tools
           sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15

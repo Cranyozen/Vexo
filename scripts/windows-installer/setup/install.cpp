@@ -1,6 +1,7 @@
 #include "install.h"
 #include "registry.h"
 #include "util.h"
+#include "../../../src/shell/windows_registration.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -819,7 +820,9 @@ OpResult UninstallVexo(const UninstallOptions& options, const ProgressFn& progre
     bool changed = false;
     Report(progress, 81, Loc(L"正在清理文件打开方式注册...", L"Removing file association registration...",
                              L"Suppression des associations de fichiers..."));
-    if (!UnregisterFileAssociations(dir, changed)) {
+    const bool previewsRemoved = Vexo::Explorer::unregisterHandlers(
+            JoinPath(NormalizeDir(dir), Vexo::Explorer::dllName));
+    if (!UnregisterFileAssociations(dir, changed) || !previewsRemoved) {
         if (result.error.empty())
             result.error = Loc(L"无法清理文件关联。", L"Could not clean up file associations.",
                                L"Impossible de nettoyer les associations de fichiers.");

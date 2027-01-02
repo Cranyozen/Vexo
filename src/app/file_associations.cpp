@@ -1,4 +1,5 @@
 #include "file_associations.h"
+#include "file_manager_previews.h"
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <shlobj.h>
@@ -7,6 +8,7 @@
 #include "../base/io_system.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include "model_file_icon.h"
 #include "theme.h"
 #include <QHeaderView>
@@ -195,6 +197,65 @@ FileAssociations::FileAssociations(QWidget* parent) : QWidget(parent)
     auto hint = new QLabel(this);
     hint->setWordWrap(true);
     layout->addWidget(hint);
+#if defined(VEXO_EXPLORER) || defined(Q_OS_LINUX)
+    auto previews = new QCheckBox(this);
+#ifdef VEXO_EXPLORER
+    previews->setText(localized("在资源管理器中显示模型缩略图和预览窗格图像",
+                                "Show model thumbnails and previews in File Explorer",
+                                "Afficher les vignettes et aperçus dans l’Explorateur"));
+    previews->setToolTip(localized(
+        "立即应用于所有支持的模型格式，保留其他软件的预览。仅使用 Vexo 已生成的预览图。",
+        "Applies immediately to all supported models. Uses saved Vexo images and keeps other providers.",
+        "Utilise les images Vexo de tous les formats pris en charge et conserve les autres fournisseurs."));
+#else
+    previews->setText(localized("将已有的模型预览图写入文件管理器缩略图缓存",
+                                "Share saved model thumbnails with the file manager",
+                                "Partager les vignettes avec le gestionnaire de fichiers"));
+    previews->setToolTip(localized(
+        "立即应用于所有支持的模型格式。关闭后停止写入，已生成的缩略图由桌面管理。",
+        "Applies immediately to all supported models. The desktop manages existing thumbnails.",
+        "S’applique à tous les formats pris en charge. Le bureau gère les vignettes existantes."));
+#endif
+    previews->setChecked(FileManagerPreviews::enabled());
+    layout->addWidget(previews);
+    connect(previews, &QCheckBox::clicked, this, [this, previews](bool enable) {
+        QStringList extensions;
+        for (int row = 0; row < m_table->rowCount(); ++row)
+            extensions << m_table->item(row, 0)->text();
+        extensions.removeDuplicates();
+        const auto result = FileManagerPreviews::setEnabled(enable, extensions);
+        previews->setChecked(FileManagerPreviews::enabled());
+        if (!result.success) {
+            QMessageBox::warning(this, fileAssociationTitle(),
+#ifdef VEXO_EXPLORER
+                localized("无法更新资源管理器预览。请检查程序目录中的 vexo-preview.dll 和当前用户注册表权限。",
+                          "Check vexo-preview.dll in the application folder and current user registry permissions.",
+                          "Vérifiez vexo-preview.dll dans le dossier de Vexo et les droits sur le registre."));
+#else
+                localized("无法保存缩略图设置。", "Could not save thumbnail settings.",
+                          "Impossible d’enregistrer les préférences des vignettes."));
+#endif
+            return;
+        }
+#ifdef VEXO_EXPLORER
+        if (enable) {
+            m_feedback->setText(localized(
+                "缩略图已启用 %1 种扩展名，预览窗格已启用 %2 种。已跳过其他程序提供的预览。",
+                "Thumbnails for %1 extensions, preview pane for %2. Existing providers were kept.",
+                "Vignettes pour %1 extensions, aperçu pour %2. Fournisseurs existants conservés.")
+                .arg(result.thumbnails).arg(result.previews));
+            m_feedback->show();
+            return;
+        }
+#endif
+        m_feedback->setText(enable
+                ? localized("已启用缩略图共享。", "Thumbnail sharing enabled.", "Partage des vignettes activé.")
+                : localized("已关闭共享，系统可能暂时保留缓存的缩略图。",
+                            "Sharing disabled. Cached thumbnails may remain visible.",
+                            "Partage désactivé. Les vignettes en cache peuvent rester visibles."));
+        m_feedback->show();
+    });
+#endif
     auto tools = new QHBoxLayout;
     auto search = new QLineEdit(this);
     search->setClearButtonEnabled(true);

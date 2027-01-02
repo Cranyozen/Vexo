@@ -21,6 +21,7 @@ $sevenZipR = & (Join-Path $PSScriptRoot 'fetch-7zr.ps1')
 $setupOut = Join-Path $OutputDir 'setup.exe'
 $uninstallOut = Join-Path $OutputDir 'uninstall.exe'
 $inputs = @(Get-ChildItem -LiteralPath $sourceDir -File -Recurse) + @(
+    (Get-Item -LiteralPath (Join-Path $root 'src/shell/windows_registration.h')),
     (Get-Item -LiteralPath $icon),
     (Get-Item -LiteralPath $license),
     (Get-Item -LiteralPath $sevenZipR),

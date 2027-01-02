@@ -259,7 +259,7 @@ try {
     Show-LogIfFailed $installLog $code 'install'
     Assert-True ($code -eq 0) 'silent install must succeed'
     Assert-True (Test-Path -LiteralPath $installDir) 'install directory must exist'
-    foreach ($name in @('vexo.exe', 'uninstall.exe', 'install-manifest.txt', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt',
+    foreach ($name in @('vexo.exe', 'vexo-preview.dll', 'uninstall.exe', 'install-manifest.txt', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt',
                         'licenses\7-Zip.txt')) {
         Assert-True (Test-Path -LiteralPath (Join-Path $installDir $name) -PathType Leaf) "installed file missing: $name"
     }

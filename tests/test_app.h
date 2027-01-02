@@ -28,6 +28,9 @@ private slots:
 
     void RecentFiles_test();
     void thumbnailCache();
+#if defined(VEXO_EXPLORER) || defined(Q_OS_LINUX)
+    void fileManagerPreviews();
+#endif
     void invalidPreview_data();
     void invalidPreview();
     void RecentFiles_QPixmap_test();

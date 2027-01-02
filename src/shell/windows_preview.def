@@ -1,0 +1,4 @@
+LIBRARY vexo-preview
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE

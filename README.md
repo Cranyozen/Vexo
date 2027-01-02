@@ -30,6 +30,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 - 支持拖入多个模型，或按 **Ctrl+O** 打开文件。
 - 首页展示最近文件。按 **Ctrl+F** 可按文件名或路径筛选，仅有一个匹配项时按回车即可打开；使用 **Ctrl+滚轮**或 **− / +** 调整缩略图大小，点击百分比可恢复默认大小。
+- 在“选项 → 文件打开方式”中可开启[文件管理器预览](#文件管理器预览)，让 Windows 资源管理器或支持标准缩略图缓存的 Linux 文件管理器复用首页预览图。
 - 模型在标签页中打开。点击标签可切换，点击 **×** 或按鼠标中键可关闭。
 - 默认鼠标操作：左键拖动旋转，右键拖动平移，滚轮缩放，**Ctrl+左键**框选缩放。
 - 视图立方体：点击面、棱或角可切换视角；对齐后再次点击当前居中的面、棱或角可翻转 180°。点击上下左右箭头绕对应轴旋转 90°，对齐到棱方向时再点会翻转 180° 到对棱；逆时针/顺时针箭头绕视线轴旋转 90°。等轴视角下上下左右箭头隐藏。
@@ -134,6 +135,22 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 
 注册完成后，可右键点击模型并选择“打开方式 → Vexo”。如需双击直接打开，须在系统中将 Vexo 设为默认应用。移除注册前，请先为相关文件指定其他默认应用。
 
+### 文件管理器预览
+
+打开 **工具 → 选项 → 文件打开方式**，勾选页面顶部的预览选项。开关默认关闭，切换后立即生效，独立于下方的打开方式列表。无需将 Vexo 设为默认应用。
+
+Vexo 会同步最近文件中仍有效的透明 PNG，之后在首次打开模型或首页更新预览图时同步新图。浏览文件夹不会启动 Vexo、导入模型或触发三维渲染，也不会在模型目录生成附属文件。没有预览图或模型已更新时，可用 Vexo 打开一次，等首页显示新图后刷新文件夹。关闭共享后，桌面系统可能继续显示已缓存的缩略图。
+
+| 平台 | 使用方式与限制 |
+| --- | --- |
+| Windows x64 | 勾选“在资源管理器中显示模型缩略图和预览窗格图像”。切换到大图标或超大图标，或按 **Alt+P** 打开预览窗格后选中模型。若没有缩略图，检查文件夹选项中是否启用了“始终显示图标，从不显示缩略图”。 |
+| Linux | 勾选“将已有的模型预览图写入文件管理器缩略图缓存”。按 [freedesktop.org 标准](https://specifications.freedesktop.org/thumbnail/latest/)写入当前用户的 `$XDG_CACHE_HOME/thumbnails`（默认 `~/.cache/thumbnails`）。实际显示取决于文件管理器对文件类型和共享缓存的支持，以及预览设置。 |
+| macOS | Finder 支持 [Quick Look 缩略图扩展](https://developer.apple.com/documentation/quicklookthumbnailing/providing-thumbnails-of-your-custom-file-types)。需要按文件类型标识符声明支持范围并让扩展访问缓存，当前应用包尚未包含此扩展。 |
+
+Windows 构建将 `vexo-preview.dll` 放在 `vexo.exe` 旁。启用时，仅为当前用户注册[缩略图](https://learn.microsoft.com/en-us/windows/win32/shell/thumbnail-providers)和[预览窗格](https://learn.microsoft.com/en-us/windows/win32/shell/preview-handlers)组件，逐项跳过已有其他提供程序的扩展名。便携版移动或删除前请先取消勾选，移动后可重新启用。安装版卸载时自动注销属于该安装的组件。
+
+Windows 缓存位于 `%LOCALAPPDATA%\Vexo\Vexo\cache\explorer`，每个渲染版本最多保留 256 张图。扩展先按文件大小和修改时间查找候选图，再抽样读取模型的开头、中间和末尾（共不超过 12 KiB）进行匹配。仅外部贴图变化，或文件大小、时间和抽样内容均未变化时，旧图可能仍然匹配。
+
 ### Windows 一键注册脚本
 
 双击 [register-vexo.cmd](scripts/windows-local/register-vexo.cmd)，或在项目根目录运行：
@@ -148,7 +165,7 @@ Vexo 是基于开源项目 [Fougue Mayo 0.10.0](https://github.com/fougue/mayo) 
 .\scripts\windows-local\file-associations.ps1 -Unregister
 ```
 
-脚本不安装资源管理器缩略图扩展；缩略图显示于 Vexo 首页。
+脚本只管理“打开方式”。资源管理器预览请通过上方的[独立开关](#文件管理器预览)启用或关闭。
 
 ## 大文件与 STEP
 
@@ -315,7 +332,7 @@ sudo apt-get install -y build-essential git cmake ninja-build pkg-config curl \
   qt6-base-dev qt6-base-private-dev qt6-svg-dev qt6-svg-plugins \
   libqt6opengl6-dev libqt6waylandclient6 libqt6wlshellintegration6 \
   libegl-dev libopengl-dev libxcb-cursor0 libfontconfig-dev \
-  libfreetype-dev libfreeimage-dev rapidjson-dev libdraco-dev libassimp-dev \
+  libfreetype-dev libfreeimage-dev rapidjson-dev libdraco-dev libassimp-dev zlib1g-dev \
   xvfb xauth libgl1-mesa-dri locales
 sudo localedef -i fr_FR -f ISO-8859-15 fr_FR.ISO-8859-15
 ```

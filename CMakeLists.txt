@@ -589,6 +589,22 @@ if(MSVC AND Vexo_PrivateRuntime)
 
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND (Vexo_BuildApp OR Vexo_BuildTests))
+    find_package(ZLIB REQUIRED)
+    list(APPEND VexoApp_LinkLibraries ZLIB::ZLIB)
+endif()
+
+if(MSVC AND (Vexo_BuildApp OR Vexo_BuildTests))
+    # Loaded by the Shell surrogates. Keep this independent of Vexo's private runtime.
+    add_library(vexo-preview SHARED src/shell/windows_preview.cpp src/shell/windows_preview.def)
+    target_compile_definitions(vexo-preview PRIVATE UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00)
+    target_link_libraries(vexo-preview PRIVATE bcrypt comctl32 msimg32 runtimeobject shlwapi windowscodecs)
+    set_target_properties(vexo-preview PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    list(APPEND VexoApp_LinkLibraries shlwapi)
+    list(APPEND Vexo_CompileDefinitions VEXO_EXPLORER)
+endif()
+
 if(Vexo_BuildApp)
     add_executable(
         vexo
@@ -648,6 +664,9 @@ if(Vexo_BuildApp)
     endif()
     if(WIN32)
         target_link_libraries(vexo PRIVATE bcrypt)
+        if(TARGET vexo-preview)
+            add_dependencies(vexo vexo-preview)
+        endif()
     endif()
     # Required by generated Qt UI files
     target_include_directories(vexo PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
@@ -821,6 +840,7 @@ if(Vexo_BuildTests)
     )
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_libraries(test-vexo PRIVATE ZLIB::ZLIB)
         target_sources(test-vexo PRIVATE
             src/app/qtopengl_utils.cpp
             src/app/widget_occ_view.cpp
@@ -833,6 +853,10 @@ if(Vexo_BuildTests)
     endif()
     target_compile_definitions(test-vexo PRIVATE ${Vexo_CompileDefinitions})
     target_compile_options(test-vexo PRIVATE ${Vexo_CompileOptions})
+    if(TARGET vexo-preview)
+        add_dependencies(test-vexo vexo-preview)
+        target_link_libraries(test-vexo PRIVATE bcrypt shlwapi)
+    endif()
     target_link_libraries(
         test-vexo PRIVATE
         VexoCoreLib

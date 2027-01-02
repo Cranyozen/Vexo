@@ -29,6 +29,7 @@
 #include "app_module.h"
 #include "commands_help.h"
 #include "document_tree_node_properties_providers.h"
+#include "file_manager_previews.h"
 #include "mainwindow.h"
 #include "qtgui_utils.h"
 #include "qtopengl_utils.h"
@@ -596,6 +597,9 @@ static int runApp(QCoreApplication* qtApp)
 
     RecentThumbnailRefresher recentThumbnailRefresher;
     QTimer::singleShot(0, &recentThumbnailRefresher, [&] {
+#if defined(VEXO_EXPLORER) || defined(Q_OS_LINUX)
+        FileManagerPreviews::start();
+#endif
         if (!args.listFilepathToOpen.empty())
             mainWindow.openDocumentsFromList(args.listFilepathToOpen);
         recentThumbnailRefresher.start();

@@ -173,6 +173,7 @@ jobs:
       run: |
         Set-Location $env:PACKAGE
         if (!(Test-Path platforms/qwindows.dll)) { throw 'Missing Qt Windows plugin' }
+        if (!(Test-Path vexo-preview.dll)) { throw 'Missing Explorer preview extension' }
         $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
         # GUI executables otherwise show --version in a blocking Windows dialog.
         $env:QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES = '1'

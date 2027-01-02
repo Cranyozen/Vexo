@@ -99,6 +99,7 @@ try {
     if ($TestImages) { $targets += 'vexo-conv' }
     Invoke-CompactCMake --build $app --parallel $Jobs --target @targets
     & "$PSScriptRoot/package.ps1" -Source "$PWD/dist" -CompactExe "$app/vexo.exe" -Destination $Destination -StaticQt
+    Copy-Item -LiteralPath "$app/vexo-preview.dll" -Destination $Destination -Force
     Copy-Item "$qt/LGPL-3.0-only.txt","$qt/GPL-3.0-only.txt" -Destination $Destination
     if ($AssimpSource) {
         if (Get-ChildItem -LiteralPath "$Destination/runtime" -Filter 'assimp*.dll') {
